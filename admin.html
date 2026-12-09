@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shriwali Prints – Bill Verify</title>
+<style>
+  :root { --brand:#8a1c2b; --gold:#b8860b; --bg:#f6f2ec; --line:#e4d9cb; --ink:#2a2320; --mut:#7a6d64; --ok:#1e6b34; --bad:#8a1c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); font-size:15px; }
+  header { background:var(--brand); color:#fff; padding:14px 16px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:17px; margin:0; } header small { display:block; opacity:.85; font-size:12px; margin-top:2px; }
+  header button { background:transparent; border:1px solid rgba(255,255,255,.6); color:#fff; padding:6px 10px; border-radius:6px; font-size:13px; margin-left:6px; }
+  main { max-width:900px; margin:0 auto; padding:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:12px; }
+  input, textarea { width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:8px; font-size:16px; font-family:inherit; }
+  label { display:block; font-size:13px; color:var(--mut); margin:10px 0 4px; }
+  .btn { border:0; border-radius:8px; padding:10px 14px; font-size:14px; font-weight:600; cursor:pointer; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .b-main { background:var(--brand); color:#fff; } .b-ok { background:var(--ok); color:#fff; }
+  .b-line { background:#fff; color:var(--ink); border:1px solid var(--line); } .b-bad { background:#fff; color:var(--bad); border:1px solid #e9b8b8; }
+  .wide { width:100%; padding:13px; font-size:16px; margin-top:14px; }
+  .chips { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; margin-bottom:12px; }
+  .chip { flex:none; border:1px solid var(--line); background:#fff; border-radius:20px; padding:7px 12px; font-size:13px; color:var(--mut); cursor:pointer; }
+  .chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .chip b { margin-left:4px; }
+  .top { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+  .vn { font-weight:700; font-size:16px; } .sub { font-size:13px; color:var(--mut); margin-top:2px; }
+  .amt { font-size:18px; font-weight:700; white-space:nowrap; text-align:right; }
+  .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; font-weight:600; margin-top:4px; }
+  .t-PENDING { background:#fff4d6; color:#8a6100; } .t-VERIFIED { background:#e3eefc; color:#1d4f91; }
+  .t-REJECTED { background:#fde8e8; color:var(--bad); } .t-ZOHODONE { background:#e7f5ea; color:var(--ok); } .t-ERROR { background:#ffe7d1; color:#9a4a00; }
+  table { width:100%; border-collapse:collapse; margin-top:10px; font-size:13px; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mut); font-weight:600; } td.n, th.n { text-align:right; white-space:nowrap; }
+  .desc { color:var(--mut); font-size:12px; margin-top:2px; }
+  .note { font-size:13px; margin-top:8px; padding:8px 10px; border-radius:8px; background:#faf6f1; }
+  .note.err { background:#fde8e8; color:var(--bad); }
+  .acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .photo { margin-top:10px; } .photo img { max-width:100%; border:1px solid var(--line); border-radius:8px; display:block; }
+  .rej { margin-top:10px; display:none; } .rej.show { display:block; }
+  .qi { width:72px; padding:6px 6px; font-size:14px; text-align:right; }
+  .msg { padding:10px 12px; border-radius:8px; margin-bottom:12px; font-size:14px; display:none; }
+  .msg.err { background:#fde8e8; color:var(--bad); display:block; } .msg.ok { background:#e7f5ea; color:var(--ok); display:block; }
+  .empty, .spin { text-align:center; color:var(--mut); padding:28px 8px; }
+  .hide { display:none !important; }
+  a { color:var(--brand); }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>SHRIWALI PRINTS</h1><small>Vendor Bill Verify (Admin)</small></div>
+  <div><button id="btnRef" class="hide" onclick="loadList()">Refresh</button><button id="btnOut" class="hide" onclick="logout()">Logout</button></div>
+</header>
+<main>
+  <div id="msg" class="msg"></div>
+
+  <section id="vLogin" class="card" style="max-width:420px;margin:30px auto">
+    <h3 style="margin:0 0 4px">Admin Login</h3>
+    <label>Admin PIN</label>
+    <input id="aPin" type="password" autocomplete="current-password">
+    <button class="btn b-main wide" id="btnLogin" onclick="login()">Login</button>
+  </section>
+
+  <section id="vApp" class="hide">
+    <div class="chips" id="chips"></div>
+    <div id="list"><div class="spin">Load ho raha hai…</div></div>
+  </section>
+</main>
+
+<script>
+  let TOKEN = null, FILTER = 'PENDING', BILLS = [];
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const money = n => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const FILTERS = [['PENDING','Pending'],['VERIFIED','Verified'],['ERROR','Error'],['REJECTED','Rejected'],['ZOHO DONE','Zoho me ho gaya'],['ALL','Sab']];
+  const LABEL = { 'PENDING':'Pending', 'VERIFIED':'Verified', 'REJECTED':'Rejected', 'ZOHO DONE':'Zoho me ho gaya', 'ERROR':'Zoho error' };
+
+  function show(t, ok) { const m = $('msg'); m.className = 'msg ' + (ok ? 'ok' : 'err'); m.textContent = t; window.scrollTo(0, 0); }
+  function clearMsg() { $('msg').className = 'msg'; }
+  function store(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} }
+  function load(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+
+  const API = 'https://script.google.com/macros/s/AKfycbyf7WKVs9q9hUn3TJrmtrBMLr3yCWQ6kfv2Sw1V5tgDb9y-ZUUaM-qMAalG8eYg1xM/exec';
+  function call(fn, args, ok, fail) {
+    const bad = m => {
+      m = String(m || '').replace(/^Error:\s*/, '');
+      if (m.indexOf('SESSION_EXPIRED') > -1) { logout(); show('Session khatam ho gaya, dobara login karo.'); return; }
+      show(m); if (fail) fail(m);
+    };
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args }) })
+      .then(r => r.json())
+      .then(j => { if (j.ok) ok(j.data); else bad(j.error); })
+      .catch(() => bad('Internet / server se jawab nahi aaya. Thodi der baad dobara try karo.'));
+  }
+
+
+  function login() {
+    clearMsg();
+    const pin = $('aPin').value.trim();
+    if (!pin) return show('Admin PIN daalo.');
+    $('btnLogin').disabled = true;
+    call('adminLogin', [pin], res => { $('btnLogin').disabled = false; TOKEN = res.token; store('atk', TOKEN); enter(); },
+      () => { $('btnLogin').disabled = false; });
+  }
+  function enter() {
+    $('vLogin').classList.add('hide'); $('vApp').classList.remove('hide');
+    $('btnOut').classList.remove('hide'); $('btnRef').classList.remove('hide');
+    loadList();
+  }
+  function logout() {
+    TOKEN = null; store('atk', null); $('aPin').value = '';
+    $('vApp').classList.add('hide'); $('vLogin').classList.remove('hide');
+    $('btnOut').classList.add('hide'); $('btnRef').classList.add('hide');
+  }
+
+  function setFilter(f) { FILTER = f; loadList(); }
+
+  function loadList() {
+    $('list').innerHTML = '<div class="spin">Load ho raha hai…</div>';
+    call('adminList', [TOKEN, FILTER], res => {
+      BILLS = res.bills;
+      const total = Object.values(res.counts).reduce((a, b) => a + b, 0);
+      $('chips').innerHTML = FILTERS.map(([k, l]) =>
+        '<button class="chip ' + (k === FILTER ? 'on' : '') + '" onclick="setFilter(\'' + k + '\')">' + l +
+        '<b>' + (k === 'ALL' ? total : (res.counts[k] || 0)) + '</b></button>').join('');
+      render();
+    }, () => { $('list').innerHTML = ''; });
+  }
+
+  function render() {
+    if (!BILLS.length) { $('list').innerHTML = '<div class="empty">Is list me koi bill nahi hai.</div>'; return; }
+    $('list').innerHTML = BILLS.map((b, i) => {
+      const st = String(b.status);
+      const edit = !b.started && (st === 'PENDING' || st === 'VERIFIED' || st === 'ERROR');
+      const qcell = (i, j, k, v) => edit
+        ? '<input class="qi" type="number" min="0" step="any" id="' + k + i + '_' + j + '" value="' + v + '" oninput="dirty(' + i + ')">'
+        : String(v);
+      const lines = b.lines.map((l, j) =>
+        '<tr><td>' + esc(l.poNo) + (l.batch ? ' · ' + esc(l.batch) : '') + '<div class="desc">' + esc(l.desc) + '</div>' +
+        '<div class="desc">PO me baaki tha: ' + l.pending + ' · Rate ₹' + money(l.rate) + '</div>' +
+        (l.short > 0 ? '<div class="desc">Short credit: ' + (l.salesItem ? esc(l.salesItem) : '<b style="color:#8a1c1c">sales item nahi mila</b>') +
+          (l.saleRate == null ? '' : ' @ ₹' + money(l.saleRate)) +
+          (l.saleRate === 0 ? ' <b style="color:#8a1c1c">(sale price 0 – Zoho me Selling Price daalo)</b>' : '') + '</div>' : '') +
+        '</td><td class="n">' + qcell(i, j, 'f', l.fresh) + '</td><td class="n">' + qcell(i, j, 'p', l.plain) + '</td><td class="n">' + qcell(i, j, 's', l.short) +
+        '</td><td class="n">₹' + money(l.amount) + '</td></tr>').join('');
+      let acts = '';
+      if (st === 'PENDING' || st === 'VERIFIED' || st === 'ERROR') {
+        acts = '<button class="btn b-ok" onclick="push(' + i + ')">✓ Verify + Zoho Entry</button>' +
+          (st === 'PENDING' ? '<button class="btn b-line" onclick="setSt(' + i + ',\'VERIFIED\')">Sirf Verify</button>' : '') +
+          '<button class="btn b-bad" onclick="toggleRej(' + i + ')">Reject</button>';
+      } else if (st === 'REJECTED') {
+        acts = '<button class="btn b-line" onclick="setSt(' + i + ',\'PENDING\')">Wapas Pending karo</button>';
+      }
+      return '<div class="card" id="c' + i + '">' +
+        '<div class="top"><div><div class="vn">' + esc(b.vname) + ' <span class="sub">' + esc(b.vcode) + '</span></div>' +
+        '<div class="sub">Bill <b>' + esc(b.billNo) + '</b> · ' + esc(b.billDate) + ' · aaya ' + esc(b.at) + '</div>' +
+        '<span class="tag t-' + esc(st.replace(/\s/g, '')) + '">' + esc(LABEL[st] || st) + '</span>' +
+        (b.zohoNo ? ' <span class="sub">Zoho bill ' + esc(b.zohoNo) + '</span>' : '') +
+        (b.vcNo ? ' <span class="sub">· Credit ' + esc(b.vcNo) + '</span>' : '') + '</div>' +
+        '<div class="amt">₹' + money(b.total) + (b.credit > 0 ? '<div class="sub">Short credit ₹' + money(b.credit) + '</div>' : '') + '</div></div>' +
+        '<table><tr><th>PO</th><th class="n">Fresh</th><th class="n">Plain</th><th class="n">Short</th><th class="n">Bill ₹</th></tr>' + lines + '</table>' +
+        (edit ? '<div class="acts hide" id="sv' + i + '"><button class="btn b-main" onclick="saveQty(' + i + ')">Qty save karo</button>' +
+          '<span class="sub">Qty badli hai – Zoho entry se pehle save karo</span></div>' : '') +
+        (b.remark ? '<div class="note">Vendor remark: ' + esc(b.remark) + '</div>' : '') +
+        (b.admin && (st === 'REJECTED' || st === 'ERROR') ? '<div class="note err">' + (st === 'ERROR' ? 'Zoho error: ' : 'Reject kaaran: ') + esc(b.admin) + '</div>' : '') +
+        '<div class="photo" id="ph' + i + '">' + (b.photoId ? '<button class="btn b-line" onclick="photo(' + i + ')">Bill photo dekho</button>' : '<span class="sub">Photo nahi hai</span>') + '</div>' +
+        '<div class="rej" id="rj' + i + '"><label>Reject ka kaaran (vendor ko dikhega)</label><textarea id="rt' + i + '" rows="2" maxlength="300"></textarea>' +
+        '<div class="acts"><button class="btn b-bad" onclick="reject(' + i + ')">Reject karo</button><button class="btn b-line" onclick="toggleRej(' + i + ')">Cancel</button></div></div>' +
+        (acts ? '<div class="acts" id="ac' + i + '">' + acts + '</div>' : '') +
+        '</div>';
+    }).join('');
+  }
+
+  function busy(i, on) { const a = $('ac' + i); if (a) a.querySelectorAll('button').forEach(b => b.disabled = on); }
+
+  function photo(i) {
+    const b = BILLS[i], box = $('ph' + i);
+    box.innerHTML = '<span class="sub">Photo load ho rahi hai…</span>';
+    call('adminPhoto', [TOKEN, b.photoId], p => {
+      if (p.b64) box.innerHTML = '<img src="data:' + esc(p.mime) + ';base64,' + p.b64 + '" alt="Bill photo"><div class="sub" style="margin-top:4px"><a href="' + esc(p.url) + '" target="_blank" rel="noopener">Drive me kholo</a></div>';
+      else box.innerHTML = '<a class="btn b-line" href="' + esc(p.url) + '" target="_blank" rel="noopener">PDF Drive me kholo</a>';
+    }, () => { box.innerHTML = '<a href="' + esc(b.photoUrl) + '" target="_blank" rel="noopener">Drive me kholo</a>'; });
+  }
+
+  function toggleRej(i) { $('rj' + i).classList.toggle('show'); }
+
+  const DIRTY = {};
+  function dirty(i) { DIRTY[i] = true; const s = $('sv' + i); if (s) s.classList.remove('hide'); }
+  function readQty(i) {
+    const n = id => { const v = Number($(id).value); return isFinite(v) && v > 0 ? v : 0; };
+    return BILLS[i].lines.map((l, j) => ({ poLineId: l.poLineId, fresh: n('f' + i + '_' + j), plain: n('p' + i + '_' + j), short: n('s' + i + '_' + j) }));
+  }
+  function saveQty(i, then) {
+    clearMsg(); busy(i, true);
+    call('adminUpdateQty', [TOKEN, BILLS[i].sid, readQty(i)], () => {
+      DIRTY[i] = false;
+      if (then) then(); else { show('Qty save ho gayi.', true); loadList(); }
+    }, () => busy(i, false));
+  }
+
+  function setSt(i, st) {
+    if (DIRTY[i] && st === 'VERIFIED') return saveQty(i, () => setSt(i, st));
+    clearMsg(); busy(i, true);
+    call('adminSetStatus', [TOKEN, BILLS[i].sid, st, ''], () => { show('Bill ' + BILLS[i].billNo + ': ' + (LABEL[st] || st), true); loadList(); }, () => busy(i, false));
+  }
+
+  function reject(i) {
+    const why = $('rt' + i).value.trim();
+    if (!why) return show('Reject ka kaaran likho.');
+    clearMsg(); busy(i, true);
+    call('adminSetStatus', [TOKEN, BILLS[i].sid, 'REJECTED', why], () => { show('Bill ' + BILLS[i].billNo + ' reject kiya.', true); loadList(); }, () => busy(i, false));
+  }
+
+  function push(i) {
+    const b = BILLS[i];
+    const go = () => {
+      const a = $('ac' + i); if (a) a.insertAdjacentHTML('beforeend', '<span class="sub" id="pw' + i + '">Zoho me entry ho rahi hai…</span>');
+      call('adminPush', [TOKEN, b.sid], r => {
+        show('Zoho me ho gaya – ' + b.vname + (r.billNo ? ' · Bill ' + r.billNo : '') + (r.vcNo ? ' · Vendor credit ' + r.vcNo : ''), true);
+        loadList();
+      }, () => { const w = $('pw' + i); if (w) w.remove(); loadList(); });
+    };
+    const sh = b.lines.reduce((s, l) => s + l.short, 0);
+    if (!confirm(b.vname + ' ka bill ' + b.billNo + ' Zoho Books me entry karna hai?' +
+      (sh > 0 ? '\nShort ' + sh + ' pcs ka vendor credit bhi banega (sales item ke sale price par).' : ''))) return;
+    clearMsg(); busy(i, true);
+    if (DIRTY[i]) saveQty(i, go); else go();
+  }
+
+  (function () {
+    const t = load('atk');
+    if (t) { TOKEN = t; enter(); }
+    $('aPin').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+  })();
+</script>
+</body>
+</html>
