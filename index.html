@@ -33,7 +33,7 @@
   .po .qty { margin-top:10px; display:none; }
   .po.sel .qty { display:block; }
   .row2 { display:flex; gap:10px; } .row2 > div { flex:1; }
-  .q3 { display:flex; gap:8px; } .q3 > div { flex:1; min-width:0; } .q3 label { font-size:12px; margin-top:4px; }
+  .q3 { display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; } .q3 > div { min-width:0; } .q3 label { font-size:12px; margin-top:4px; }
   .total { font-size:18px; font-weight:700; text-align:right; margin-top:10px; }
   .msg { padding:10px 12px; border-radius:8px; margin-bottom:12px; font-size:14px; display:none; }
   .msg.err { background:#fde8e8; color:#8a1c1c; display:block; }
@@ -96,7 +96,7 @@
         <label>Remark (optional)</label>
         <textarea id="bRemark" rows="2" maxlength="300"></textarea>
         <div class="total">Total: ₹<span id="tot">0.00</span></div>
-        <div class="note" style="text-align:right">GST / TDS Shriwali Prints ki entry me lagega</div>
+        <div class="note" style="text-align:right">Fresh × PO rate + Plain × plain rate · GST / TDS Shriwali Prints ki entry me lagega</div>
         <button class="btn" id="btnSubmit" onclick="doSubmit()">Bill Bhejo</button>
       </div>
     </div>
@@ -187,10 +187,11 @@
         <div class="qty">
           <div class="q3">
             <div><label>Fresh (jobwork hua)</label><input type="number" id="qf${i}" min="0" step="any" inputmode="decimal" value="${l.remaining}" oninput="calc()"></div>
-            <div><label>Plain (bina jobwork)</label><input type="number" id="qp${i}" min="0" step="any" inputmode="decimal" value="0" oninput="calc()"></div>
             <div><label>Short (nahi aaye)</label><input type="number" id="qs${i}" min="0" step="any" inputmode="decimal" value="0" oninput="calc()"></div>
+            <div><label>Plain (bina jobwork)</label><input type="number" id="qp${i}" min="0" step="any" inputmode="decimal" value="0" oninput="calc()"></div>
+            <div><label>Plain ka rate ₹ / pcs</label><input type="number" id="qr${i}" min="0" step="any" inputmode="decimal" placeholder="rate" oninput="calc()"></div>
           </div>
-          <div class="note" id="qn${i}">Teeno ka total ${l.remaining} se zyada nahi. Plain par rate 0 lagega, Short ka credit katega.</div>
+          <div class="note" id="qn${i}">Teeno ka total ${l.remaining} se zyada nahi. Short ka credit katega.</div>
         </div>
       </div>`).join('');
     calc();
@@ -202,16 +203,19 @@
   function chosen() {
     return LINES.map((l, i) => ({ l, i })).filter(x => $('ck' + x.i) && $('ck' + x.i).checked)
       .map(x => ({ poLineId: x.l.poLineId, fresh: nv('qf' + x.i), plain: nv('qp' + x.i), short: nv('qs' + x.i),
+        plainRate: $('qr' + x.i).value.trim() === '' ? null : nv('qr' + x.i),
         rate: x.l.rate, max: x.l.remaining, poNo: x.l.poNo }));
   }
   function calc() {
     LINES.forEach((l, i) => {
       const n = $('qn' + i); if (!n) return;
       const t = Math.round((nv('qf' + i) + nv('qp' + i) + nv('qs' + i)) * 1000) / 1000;
-      n.textContent = 'Total ' + t + ' / ' + l.remaining + (t > l.remaining ? ' – zyada hai!' : '') + ' · Plain par rate 0, Short ka credit katega.';
-      n.style.color = t > l.remaining ? '#8a1c1c' : '';
+      const needRate = nv('qp' + i) > 0 && $('qr' + i).value.trim() === '';
+      n.textContent = 'Total ' + t + ' / ' + l.remaining + (t > l.remaining ? ' – zyada hai!' : '') +
+        (needRate ? ' · Plain ka rate bharo' : '') + ' · Short ka credit katega.';
+      n.style.color = (t > l.remaining || needRate) ? '#8a1c1c' : '';
     });
-    $('tot').textContent = money(chosen().reduce((s, x) => s + x.fresh * x.rate, 0));
+    $('tot').textContent = money(chosen().reduce((s, x) => s + x.fresh * x.rate + x.plain * (x.plainRate || 0), 0));
   }
 
   function readFile(file) {
@@ -247,6 +251,7 @@
       const t = Math.round((x.fresh + x.plain + x.short) * 1000) / 1000;
       if (!(t > 0)) return show(x.poNo + ': Fresh / Plain / Short me qty bharo.');
       if (t > x.max) return show(x.poNo + ': Fresh + Plain + Short = ' + t + ', baaki sirf ' + x.max + ' hai.');
+      if (x.plain > 0 && x.plainRate == null) return show(x.poNo + ': Plain saree ka rate bharo.');
     }
     const billNo = $('bNo').value.trim(), billDate = $('bDate').value;
     if (!billNo) return show('Bill number bharo.');
@@ -259,7 +264,7 @@
     let photo;
     try { photo = await readFile(f); } catch (e) { $('btnSubmit').disabled = false; $('btnSubmit').textContent = 'Bill Bhejo'; return show(e); }
     call('submitBill', [TOKEN, { billNo, billDate, remark: $('bRemark').value, photo,
-      lines: lines.map(x => ({ poLineId: x.poLineId, fresh: x.fresh, plain: x.plain, short: x.short })) }], res => {
+      lines: lines.map(x => ({ poLineId: x.poLineId, fresh: x.fresh, plain: x.plain, plainRate: x.plainRate, short: x.short })) }], res => {
       $('btnSubmit').disabled = false; $('btnSubmit').textContent = 'Bill Bhejo';
       $('bNo').value = ''; $('bRemark').value = ''; $('bFile').value = '';
       show('Bill mil gaya (' + res.sid + ', ₹' + money(res.amount) + '). Shriwali Prints check karke entry karega.', true);

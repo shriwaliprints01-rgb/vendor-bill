@@ -30,6 +30,7 @@
   .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; font-weight:600; margin-top:4px; }
   .t-PENDING { background:#fff4d6; color:#8a6100; } .t-VERIFIED { background:#e3eefc; color:#1d4f91; }
   .t-REJECTED { background:#fde8e8; color:var(--bad); } .t-ZOHODONE { background:#e7f5ea; color:var(--ok); } .t-ERROR { background:#ffe7d1; color:#9a4a00; }
+  .t-CREDITPENDING { background:#efe4ff; color:#5b2a9a; }
   table { width:100%; border-collapse:collapse; margin-top:10px; font-size:13px; }
   th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
   th { color:var(--mut); font-weight:600; } td.n, th.n { text-align:right; white-space:nowrap; }
@@ -73,8 +74,8 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = n => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const FILTERS = [['PENDING','Pending'],['VERIFIED','Verified'],['ERROR','Error'],['REJECTED','Rejected'],['ZOHO DONE','Zoho me ho gaya'],['ALL','Sab']];
-  const LABEL = { 'PENDING':'Pending', 'VERIFIED':'Verified', 'REJECTED':'Rejected', 'ZOHO DONE':'Zoho me ho gaya', 'ERROR':'Zoho error' };
+  const FILTERS = [['PENDING','Pending'],['VERIFIED','Verified'],['CREDIT PENDING','Credit pending'],['ERROR','Error'],['REJECTED','Rejected'],['ZOHO DONE','Zoho me ho gaya'],['ALL','Sab']];
+  const LABEL = { 'PENDING':'Pending', 'VERIFIED':'Verified', 'REJECTED':'Rejected', 'ZOHO DONE':'Zoho me ho gaya', 'ERROR':'Zoho error', 'CREDIT PENDING':'Bill ho gaya · credit pending' };
 
   function show(t, ok) { const m = $('msg'); m.className = 'msg ' + (ok ? 'ok' : 'err'); m.textContent = t; window.scrollTo(0, 0); }
   function clearMsg() { $('msg').className = 'msg'; }
@@ -142,13 +143,16 @@
         (l.short > 0 ? '<div class="desc">Short credit: ' + (l.salesItem ? esc(l.salesItem) : '<b style="color:#8a1c1c">sales item nahi mila</b>') +
           (l.saleRate == null ? '' : ' @ ₹' + money(l.saleRate)) +
           (l.saleRate === 0 ? ' <b style="color:#8a1c1c">(sale price 0 – Zoho me Selling Price daalo)</b>' : '') + '</div>' : '') +
-        '</td><td class="n">' + qcell(i, j, 'f', l.fresh) + '</td><td class="n">' + qcell(i, j, 'p', l.plain) + '</td><td class="n">' + qcell(i, j, 's', l.short) +
+        '</td><td class="n">' + qcell(i, j, 'f', l.fresh) + '</td><td class="n">' + qcell(i, j, 'p', l.plain) +
+        '</td><td class="n">' + (edit ? qcell(i, j, 'r', l.plainRate) : '₹' + money(l.plainRate)) + '</td><td class="n">' + qcell(i, j, 's', l.short) +
         '</td><td class="n">₹' + money(l.amount) + '</td></tr>').join('');
       let acts = '';
       if (st === 'PENDING' || st === 'VERIFIED' || st === 'ERROR') {
         acts = '<button class="btn b-ok" onclick="push(' + i + ')">✓ Verify + Zoho Entry</button>' +
           (st === 'PENDING' ? '<button class="btn b-line" onclick="setSt(' + i + ',\'VERIFIED\')">Sirf Verify</button>' : '') +
           '<button class="btn b-bad" onclick="toggleRej(' + i + ')">Reject</button>';
+      } else if (st === 'CREDIT PENDING') {
+        acts = '<button class="btn b-ok" onclick="push(' + i + ')">Credit banao</button>';
       } else if (st === 'REJECTED') {
         acts = '<button class="btn b-line" onclick="setSt(' + i + ',\'PENDING\')">Wapas Pending karo</button>';
       }
@@ -159,11 +163,11 @@
         (b.zohoNo ? ' <span class="sub">Zoho bill ' + esc(b.zohoNo) + '</span>' : '') +
         (b.vcNo ? ' <span class="sub">· Credit ' + esc(b.vcNo) + '</span>' : '') + '</div>' +
         '<div class="amt">₹' + money(b.total) + (b.credit > 0 ? '<div class="sub">Short credit ₹' + money(b.credit) + '</div>' : '') + '</div></div>' +
-        '<table><tr><th>PO</th><th class="n">Fresh</th><th class="n">Plain</th><th class="n">Short</th><th class="n">Bill ₹</th></tr>' + lines + '</table>' +
+        '<table><tr><th>PO</th><th class="n">Fresh</th><th class="n">Plain</th><th class="n">Plain ₹</th><th class="n">Short</th><th class="n">Bill ₹</th></tr>' + lines + '</table>' +
         (edit ? '<div class="acts hide" id="sv' + i + '"><button class="btn b-main" onclick="saveQty(' + i + ')">Qty save karo</button>' +
           '<span class="sub">Qty badli hai – Zoho entry se pehle save karo</span></div>' : '') +
         (b.remark ? '<div class="note">Vendor remark: ' + esc(b.remark) + '</div>' : '') +
-        (b.admin && (st === 'REJECTED' || st === 'ERROR') ? '<div class="note err">' + (st === 'ERROR' ? 'Zoho error: ' : 'Reject kaaran: ') + esc(b.admin) + '</div>' : '') +
+        (b.admin && (st === 'REJECTED' || st === 'ERROR' || st === 'CREDIT PENDING') ? '<div class="note err">' + (st === 'ERROR' ? 'Zoho error: ' : st === 'REJECTED' ? 'Reject kaaran: ' : '') + esc(b.admin) + '</div>' : '') +
         '<div class="photo" id="ph' + i + '">' + (b.photoId ? '<button class="btn b-line" onclick="photo(' + i + ')">Bill photo dekho</button>' : '<span class="sub">Photo nahi hai</span>') + '</div>' +
         '<div class="rej" id="rj' + i + '"><label>Reject ka kaaran (vendor ko dikhega)</label><textarea id="rt' + i + '" rows="2" maxlength="300"></textarea>' +
         '<div class="acts"><button class="btn b-bad" onclick="reject(' + i + ')">Reject karo</button><button class="btn b-line" onclick="toggleRej(' + i + ')">Cancel</button></div></div>' +
@@ -189,7 +193,8 @@
   function dirty(i) { DIRTY[i] = true; const s = $('sv' + i); if (s) s.classList.remove('hide'); }
   function readQty(i) {
     const n = id => { const v = Number($(id).value); return isFinite(v) && v > 0 ? v : 0; };
-    return BILLS[i].lines.map((l, j) => ({ poLineId: l.poLineId, fresh: n('f' + i + '_' + j), plain: n('p' + i + '_' + j), short: n('s' + i + '_' + j) }));
+    return BILLS[i].lines.map((l, j) => ({ poLineId: l.poLineId, fresh: n('f' + i + '_' + j), plain: n('p' + i + '_' + j),
+      plainRate: $('r' + i + '_' + j).value.trim() === '' ? null : n('r' + i + '_' + j), short: n('s' + i + '_' + j) }));
   }
   function saveQty(i, then) {
     clearMsg(); busy(i, true);
@@ -217,13 +222,18 @@
     const go = () => {
       const a = $('ac' + i); if (a) a.insertAdjacentHTML('beforeend', '<span class="sub" id="pw' + i + '">Zoho me entry ho rahi hai…</span>');
       call('adminPush', [TOKEN, b.sid], r => {
-        show('Zoho me ho gaya – ' + b.vname + (r.billNo ? ' · Bill ' + r.billNo : '') + (r.vcNo ? ' · Vendor credit ' + r.vcNo : ''), true);
+        show((r.creditPending ? 'Bill ban gaya, credit pending (sale price nahi) – ' : 'Zoho me ho gaya – ') + b.vname +
+          (r.billNo ? ' · Bill ' + r.billNo : '') + (r.vcNo ? ' · Vendor credit ' + r.vcNo : ''), !r.creditPending);
         loadList();
       }, () => { const w = $('pw' + i); if (w) w.remove(); loadList(); });
     };
-    const sh = b.lines.reduce((s, l) => s + l.short, 0);
-    if (!confirm(b.vname + ' ka bill ' + b.billNo + ' Zoho Books me entry karna hai?' +
-      (sh > 0 ? '\nShort ' + sh + ' pcs ka vendor credit bhi banega (sales item ke sale price par).' : ''))) return;
+    const sh = b.lines.reduce((s, l) => s + l.short, 0), pl = b.lines.reduce((s, l) => s + l.plain, 0);
+    const msg = b.status === 'CREDIT PENDING'
+      ? b.vname + ' ke bill ' + b.billNo + ' ka short credit ab banana hai?'
+      : b.vname + ' ka bill ' + b.billNo + ' Zoho Books me entry karna hai?' +
+        ((pl > 0 || sh > 0) ? '\nPehle PO edit hoga (Plain ' + pl + ' pcs apne rate par, Short ' + sh + ' pcs ₹0 par), phir bill banega.' : '') +
+        (sh > 0 ? '\nShort ' + sh + ' pcs ka vendor credit sales item ke sale price par banega.' : '');
+    if (!confirm(msg)) return;
     clearMsg(); busy(i, true);
     if (DIRTY[i]) saveQty(i, go); else go();
   }
