@@ -201,7 +201,7 @@
     box.innerHTML =
       '<div class="r"><span>Subtotal</span><span>₹' + money(sub) + '</span></div>' +
       '<div class="r"><span>Discount ' + disc + '%</span><span>− ₹' + money(dAmt) + '</span></div>' +
-      '<div class="r"><span>TDS: ' + (b.tdsName ? esc(b.tdsName) : '<i>vendor master me TDS nahi</i>') + '</span><span>− ₹' + money(tds) + '</span></div>' +
+      '<div class="r"><span>TDS: ' + (b.tdsName ? esc(b.tdsName) : b.tdsError ? '<b style="color:#b3261e">vendor master se TDS nahi mila – ' + esc(b.tdsError) + '</b>' : '<i>vendor master me TDS nahi</i>') + '</span><span>− ₹' + money(tds) + '</span></div>' +
       '<div class="r"><span>Round off</span><span>' + (b.roundOff != null ? '₹' + money(b.roundOff) : (ro >= 0 ? '+ ' : '− ') + '₹' + money(Math.abs(ro))) + '</span></div>' +
       '<div class="r net"><span>' + (b.billTotal != null ? 'Zoho bill total' : 'Net (andaaza)') + '</span><span>₹' + money(b.billTotal != null ? b.billTotal : net + ro) + '</span></div>';
   }
