@@ -41,6 +41,10 @@
   .photo { margin-top:10px; } .photo img { max-width:100%; border:1px solid var(--line); border-radius:8px; display:block; }
   .rej { margin-top:10px; display:none; } .rej.show { display:block; }
   .qi { width:72px; padding:6px 6px; font-size:14px; text-align:right; }
+  .sum { margin-top:10px; border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:#fcfaf7; font-size:13px; }
+  .sum .r { display:flex; justify-content:space-between; gap:10px; padding:3px 0; }
+  .sum .r.net { border-top:1px solid var(--line); margin-top:4px; padding-top:6px; font-weight:700; font-size:15px; }
+  .sum .qi { width:64px; }
   .msg { padding:10px 12px; border-radius:8px; margin-bottom:12px; font-size:14px; display:none; }
   .msg.err { background:#fde8e8; color:var(--bad); display:block; } .msg.ok { background:#e7f5ea; color:var(--ok); display:block; }
   .empty, .spin { text-align:center; color:var(--mut); padding:28px 8px; }
@@ -164,8 +168,11 @@
         (b.vcNo ? ' <span class="sub">· Credit ' + esc(b.vcNo) + '</span>' : '') + '</div>' +
         '<div class="amt">₹' + money(b.total) + (b.credit > 0 ? '<div class="sub">Short credit ₹' + money(b.credit) + '</div>' : '') + '</div></div>' +
         '<table><tr><th>PO</th><th class="n">Fresh</th><th class="n">Plain</th><th class="n">Plain ₹</th><th class="n">Short</th><th class="n">Bill ₹</th></tr>' + lines + '</table>' +
-        (edit ? '<div class="acts hide" id="sv' + i + '"><button class="btn b-main" onclick="saveQty(' + i + ')">Qty save karo</button>' +
-          '<span class="sub">Qty badli hai – Zoho entry se pehle save karo</span></div>' : '') +
+        (edit ? '<div class="sub" style="margin-top:10px">Discount % <input class="qi" type="number" min="0" max="99" step="any" id="dc' + i +
+          '" value="' + b.discount + '" oninput="dirty(' + i + ')"> <span class="desc">(Zoho bill me total se ghatega)</span></div>' : '') +
+        '<div class="sum" id="sm' + i + '"></div>' +
+        (edit ? '<div class="acts hide" id="sv' + i + '"><button class="btn b-main" onclick="saveQty(' + i + ')">Badlav save karo</button>' +
+          '<span class="sub">Qty / rate / discount badla hai – Zoho entry se pehle save karo</span></div>' : '') +
         (b.remark ? '<div class="note">Vendor remark: ' + esc(b.remark) + '</div>' : '') +
         (b.admin && (st === 'REJECTED' || st === 'ERROR' || st === 'CREDIT PENDING') ? '<div class="note err">' + (st === 'ERROR' ? 'Zoho error: ' : st === 'REJECTED' ? 'Reject kaaran: ' : '') + esc(b.admin) + '</div>' : '') +
         '<div class="photo" id="ph' + i + '">' + (b.photoId ? '<button class="btn b-line" onclick="photo(' + i + ')">Bill photo dekho</button>' : '<span class="sub">Photo nahi hai</span>') + '</div>' +
@@ -174,6 +181,29 @@
         (acts ? '<div class="acts" id="ac' + i + '">' + acts + '</div>' : '') +
         '</div>';
     }).join('');
+    BILLS.forEach((b, i) => summary(i));
+  }
+
+  const r2 = n => Math.round(n * 100) / 100;
+  function discVal(i) { const d = $('dc' + i); if (!d) return null; const v = Number(d.value); return isFinite(v) && v > 0 ? v : 0; }
+  // bill ka hisaab: Subtotal - Discount% - TDS (vendor master) -> round off -> Net (Zoho final hisaab karega)
+  function summary(i) {
+    const b = BILLS[i], box = $('sm' + i); if (!box) return;
+    const st = String(b.status), edit = !b.started && (st === 'PENDING' || st === 'VERIFIED' || st === 'ERROR');
+    const sub = b.lines.reduce((s, l, j) => {
+      if (!edit) return s + l.amount;
+      const n = id => { const e = $(id); const v = e ? Number(e.value) : 0; return isFinite(v) && v > 0 ? v : 0; };
+      return s + n('f' + i + '_' + j) * l.rate + n('p' + i + '_' + j) * n('r' + i + '_' + j);
+    }, 0);
+    const disc = edit ? (discVal(i) == null ? b.discount : discVal(i)) : b.discount;
+    const dAmt = r2(sub * disc / 100), taxable = r2(sub - dAmt), tds = r2(taxable * (b.tdsPct || 0) / 100);
+    const net = r2(taxable - tds), ro = r2(Math.round(net) - net);
+    box.innerHTML =
+      '<div class="r"><span>Subtotal</span><span>₹' + money(sub) + '</span></div>' +
+      '<div class="r"><span>Discount ' + disc + '%</span><span>− ₹' + money(dAmt) + '</span></div>' +
+      '<div class="r"><span>TDS: ' + (b.tdsName ? esc(b.tdsName) : '<i>vendor master me TDS nahi</i>') + '</span><span>− ₹' + money(tds) + '</span></div>' +
+      '<div class="r"><span>Round off</span><span>' + (b.roundOff != null ? '₹' + money(b.roundOff) : (ro >= 0 ? '+ ' : '− ') + '₹' + money(Math.abs(ro))) + '</span></div>' +
+      '<div class="r net"><span>' + (b.billTotal != null ? 'Zoho bill total' : 'Net (andaaza)') + '</span><span>₹' + money(b.billTotal != null ? b.billTotal : net + ro) + '</span></div>';
   }
 
   function busy(i, on) { const a = $('ac' + i); if (a) a.querySelectorAll('button').forEach(b => b.disabled = on); }
@@ -190,7 +220,7 @@
   function toggleRej(i) { $('rj' + i).classList.toggle('show'); }
 
   const DIRTY = {};
-  function dirty(i) { DIRTY[i] = true; const s = $('sv' + i); if (s) s.classList.remove('hide'); }
+  function dirty(i) { DIRTY[i] = true; const s = $('sv' + i); if (s) s.classList.remove('hide'); summary(i); }
   function readQty(i) {
     const n = id => { const v = Number($(id).value); return isFinite(v) && v > 0 ? v : 0; };
     return BILLS[i].lines.map((l, j) => ({ poLineId: l.poLineId, fresh: n('f' + i + '_' + j), plain: n('p' + i + '_' + j),
@@ -198,7 +228,7 @@
   }
   function saveQty(i, then) {
     clearMsg(); busy(i, true);
-    call('adminUpdateQty', [TOKEN, BILLS[i].sid, readQty(i)], () => {
+    call('adminUpdateQty', [TOKEN, BILLS[i].sid, readQty(i), discVal(i)], () => {
       DIRTY[i] = false;
       if (then) then(); else { show('Qty save ho gayi.', true); loadList(); }
     }, () => busy(i, false));
@@ -223,7 +253,7 @@
       const a = $('ac' + i); if (a) a.insertAdjacentHTML('beforeend', '<span class="sub" id="pw' + i + '">Zoho me entry ho rahi hai…</span>');
       call('adminPush', [TOKEN, b.sid], r => {
         show((r.creditPending ? 'Bill ban gaya, credit pending (sale price nahi) – ' : 'Zoho me ho gaya – ') + b.vname +
-          (r.billNo ? ' · Bill ' + r.billNo : '') + (r.vcNo ? ' · Vendor credit ' + r.vcNo : ''), !r.creditPending);
+          (r.billNo ? ' · Bill ' + r.billNo : '') + (r.vcNo ? ' · Vendor credit ' + r.vcNo : '') + (r.note ? ' · ' + r.note : ''), !r.creditPending && !r.note);
         loadList();
       }, () => { const w = $('pw' + i); if (w) w.remove(); loadList(); });
     };
@@ -232,6 +262,7 @@
       ? b.vname + ' ke bill ' + b.billNo + ' ka short credit ab banana hai?'
       : b.vname + ' ka bill ' + b.billNo + ' Zoho Books me entry karna hai?' +
         ((pl > 0 || sh > 0) ? '\nPehle PO edit hoga (Plain ' + pl + ' pcs apne rate par, Short ' + sh + ' pcs ₹0 par), phir bill banega.' : '') +
+        '\nDiscount ' + (discVal(i) == null ? b.discount : discVal(i)) + '%, TDS ' + (b.tdsName ? b.tdsPct + '%' : 'nahi') + ', aur round off lagega.' +
         (sh > 0 ? '\nShort ' + sh + ' pcs ka vendor credit sales item ke sale price par banega.' : '');
     if (!confirm(msg)) return;
     clearMsg(); busy(i, true);
