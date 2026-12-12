@@ -20,6 +20,7 @@
   .b-main { background:var(--brand); color:#fff; } .b-ok { background:var(--ok); color:#fff; }
   .b-line { background:#fff; color:var(--ink); border:1px solid var(--line); } .b-bad { background:#fff; color:var(--bad); border:1px solid #e9b8b8; }
   .wide { width:100%; padding:13px; font-size:16px; margin-top:14px; }
+  .srch { width:100%; box-sizing:border-box; padding:10px 12px; font-size:15px; border:1px solid var(--line); border-radius:10px; margin-bottom:10px; background:#fff; }
   .chips { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; margin-bottom:12px; }
   .chip { flex:none; border:1px solid var(--line); background:#fff; border-radius:20px; padding:7px 12px; font-size:13px; color:var(--mut); cursor:pointer; }
   .chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
@@ -68,7 +69,9 @@
   </section>
 
   <section id="vApp" class="hide">
+    <input id="q" class="srch" type="search" placeholder="Bill no ya vendor ka naam / code se khojo" oninput="applySearch()" autocomplete="off">
     <div class="chips" id="chips"></div>
+    <div class="sub hide" id="qinfo" style="margin:-4px 0 10px"></div>
     <div id="list"><div class="spin">Load ho raha hai…</div></div>
   </section>
 </main>
@@ -130,7 +133,24 @@
         '<button class="chip ' + (k === FILTER ? 'on' : '') + '" onclick="setFilter(\'' + k + '\')">' + l +
         '<b>' + (k === 'ALL' ? total : (res.counts[k] || 0)) + '</b></button>').join('');
       render();
+      applySearch();
     }, () => { $('list').innerHTML = ''; });
+  }
+
+  // bill no / vendor naam / vendor code / Zoho bill no se khojo (jo list khuli hai usme)
+  function applySearch() {
+    const q = ($('q').value || '').trim().toLowerCase(), info = $('qinfo');
+    let n = 0;
+    BILLS.forEach((b, i) => {
+      const el = $('c' + i); if (!el) return;
+      const hay = [b.billNo, b.vname, b.vcode, b.zohoNo].map(x => String(x || '').toLowerCase());
+      const ok = !q || hay.some(h => h.indexOf(q) > -1);
+      el.classList.toggle('hide', !ok); if (ok) n++;
+    });
+    if (!q) { info.classList.add('hide'); return; }
+    info.classList.remove('hide');
+    info.textContent = n ? n + ' bill mile "' + $('q').value.trim() + '" ke liye' + (FILTER !== 'ALL' ? ' (sirf is list me – sab dekhne ke liye "Sab" chuno)' : '') :
+      'Koi bill nahi mila' + (FILTER !== 'ALL' ? ' – "Sab" list me khoj ke dekho' : '');
   }
 
   function render() {
