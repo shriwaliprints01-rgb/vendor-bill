@@ -20,6 +20,21 @@
   .btn { display:block; width:100%; padding:13px; border:0; border-radius:8px; background:var(--brand); color:#fff; font-size:16px; font-weight:600; margin-top:14px; }
   .btn:disabled { opacity:.5; }
   .btn.ghost { background:#fff; color:var(--brand); border:1px solid var(--brand); }
+  .rbar { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px 10px; align-items:end; }
+  .rbar label { display:block; font-size:12px; color:var(--mut); margin:0 0 3px; }
+  .rbar input, .rbar select { width:100%; box-sizing:border-box; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; }
+  .rbtns { display:flex; gap:6px; }
+  .rbtn { flex:1; padding:10px 8px; border:0; border-radius:8px; background:var(--brand); color:#fff; font-size:14px; font-weight:600; cursor:pointer; }
+  .rbtn.ghost { background:#fff; color:var(--brand); border:1px solid var(--brand); }
+  .rsum { font-size:14px; margin-bottom:10px; line-height:1.6; }
+  .rwrap { overflow-x:auto; }
+  .rtab { width:100%; border-collapse:collapse; font-size:13px; min-width:640px; }
+  .rtab th { text-align:left; font-size:12px; color:var(--mut); font-weight:600; padding:6px; border-bottom:2px solid var(--line); white-space:nowrap; }
+  .rtab td { padding:6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .rtab .n { text-align:right; white-space:nowrap; }
+  .rtab .sub { font-size:11px; color:var(--mut); }
+  .rtab tr.rg td { background:#f6efe6; font-weight:600; }
+  .rtab tr.rt td { font-weight:700; border-top:2px solid var(--ink); background:#fff; }
   .tabs { display:flex; gap:8px; margin-bottom:14px; }
   .tabs button { flex:1; padding:11px; border:1px solid var(--line); background:#fff; border-radius:8px; font-size:15px; color:var(--mut); }
   .tabs button.on { background:var(--brand); color:#fff; border-color:var(--brand); font-weight:600; }
@@ -77,6 +92,7 @@
     <div class="tabs">
       <button id="tNew" class="on" onclick="tab('new')">Naya Bill</button>
       <button id="tList" onclick="tab('list')">Mere Bills</button>
+      <button id="tRep" onclick="tab('rep')">Report</button>
     </div>
 
     <div id="pNew">
@@ -104,11 +120,23 @@
     <div id="pList" class="hide">
       <div class="card" id="billList"><div class="spin">Load ho raha hai…</div></div>
     </div>
+    <div id="pRep" class="hide">
+      <div class="card rbar">
+        <div><label>From</label><input type="date" id="rFrom"></div>
+        <div><label>To</label><input type="date" id="rTo"></div>
+        <div><label>Job item</label><select id="rItem" onchange="repRender()"></select></div>
+        <div><label>Bill / PO no</label><input id="rBill" oninput="repRender()" placeholder="khojo" autocomplete="off"></div>
+        <div><label>Kaise dikhe</label><select id="rGroup" onchange="repRender()"><option value="date">Date wise</option><option value="bill">Bill no wise</option><option value="item">Job item wise</option></select></div>
+        <div class="rbtns"><button class="rbtn" onclick="repLoad()">Report dikhao</button><button class="rbtn ghost" onclick="repCsv()">Excel</button></div>
+      </div>
+      <div class="card" id="repOut"></div>
+    </div>
   </section>
 </main>
 
 <script>
   let TOKEN = null, LINES = [];
+  const IS_ADMIN = false, REP_FN = 'myReport';
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = n => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -161,8 +189,9 @@
   function doLogout() { if (TOKEN) call('logout', [TOKEN], () => {}); resetToLogin(); clearMsg(); }
 
   function tab(t) {
-    $('tNew').classList.toggle('on', t === 'new'); $('tList').classList.toggle('on', t === 'list');
-    $('pNew').classList.toggle('hide', t !== 'new'); $('pList').classList.toggle('hide', t !== 'list');
+    $('tNew').classList.toggle('on', t === 'new'); $('tList').classList.toggle('on', t === 'list'); $('tRep').classList.toggle('on', t === 'rep');
+    $('pNew').classList.toggle('hide', t !== 'new'); $('pList').classList.toggle('hide', t !== 'list'); $('pRep').classList.toggle('hide', t !== 'rep');
+    if (t === 'rep') { repInit(); return; }
     if (t === 'new') loadPOs(); else loadBills();
   }
 
@@ -294,6 +323,90 @@
     if (t) { TOKEN = t; enterApp(load('nm') || ''); }
     $('lPin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
   })();
+  // ================= REPORT (vendor: sirf apna, admin: sab) =================
+  let REP = [];
+  const REP_ST = { 'PENDING':'Pending', 'VERIFIED':'Verified', 'ZOHO DONE':'Zoho me ho gaya', 'ERROR':'Zoho error', 'CREDIT PENDING':'Credit pending' };
+  const fmtD = d => d ? d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4) : '';
+  const qn = n => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+
+  function repInit() {
+    if ($('rFrom').value) return;
+    const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+    $('rFrom').value = today.slice(0, 8) + '01'; $('rTo').value = today;
+    repLoad();
+  }
+
+  function repLoad() {
+    const from = $('rFrom').value, to = $('rTo').value;
+    if (!from || !to) return show('From aur To date dono chuno.');
+    if (from > to) return show('From date, To date se pehle honi chahiye.');
+    clearMsg();
+    $('repOut').innerHTML = '<div class="spin">Report ban rahi hai…</div>';
+    call(REP_FN, [TOKEN, from, to], rows => {
+      REP = rows || [];
+      const fill = (id, vals, all) => {
+        const el = $(id); if (!el) return; const cur = el.value;
+        el.innerHTML = '<option value="">' + all + '</option>' + vals.map(v => '<option>' + esc(v) + '</option>').join('');
+        if (vals.indexOf(cur) > -1) el.value = cur;
+      };
+      const uniq = f => Array.from(new Set(REP.map(f).filter(Boolean))).sort();
+      fill('rVendor', uniq(r => r.vname), 'Sab vendor');
+      fill('rItem', uniq(r => r.item), 'Sab job item');
+      repRender();
+    }, () => { $('repOut').innerHTML = ''; });
+  }
+
+  function repFiltered() {
+    const v = $('rVendor') ? $('rVendor').value : '', it = $('rItem').value, q = ($('rBill').value || '').trim().toLowerCase();
+    return REP.filter(r => (!v || r.vname === v) && (!it || r.item === it) &&
+      (!q || r.billNo.toLowerCase().indexOf(q) > -1 || r.po.toLowerCase().indexOf(q) > -1 || r.zohoNo.toLowerCase().indexOf(q) > -1));
+  }
+
+  function repRender() {
+    const rows = repFiltered(), by = $('rGroup').value;
+    const sum = a => a.reduce((s, r) => { s.f += r.fresh; s.p += r.plain; s.s += r.short; s.a += r.amount; return s; }, { f: 0, p: 0, s: 0, a: 0 });
+    if (!rows.length) { $('repOut').innerHTML = '<div class="empty">Is date / filter me koi bill nahi.</div>'; return; }
+    const keyOf = r => by === 'vendor' ? r.vname + (r.vcode ? ' · ' + r.vcode : '') : by === 'date' ? fmtD(r.date) :
+      by === 'bill' ? 'Bill ' + r.billNo + ' · ' + fmtD(r.date) + (IS_ADMIN ? ' · ' + r.vname : '') : r.item;
+    const groups = []; const idx = {};
+    rows.forEach(r => { const k = keyOf(r); if (!(k in idx)) { idx[k] = groups.length; groups.push({ k: k, rows: [] }); } groups[idx[k]].rows.push(r); });
+    const T = sum(rows);
+    const tot = t => '<td class="n">' + qn(t.f) + '</td><td class="n">' + qn(t.p) + '</td><td class="n">' + qn(t.s) + '</td><td class="n">₹' + money(t.a) + '</td>';
+    const head = '<tr><th>Date</th><th>Bill no</th>' + (IS_ADMIN ? '<th>Vendor</th>' : '') +
+      '<th>PO</th><th>Job item</th><th class="n">Fresh</th><th class="n">Plain</th><th class="n">Short</th><th class="n">Amount</th><th>Status</th></tr>';
+    const cols = IS_ADMIN ? 5 : 4;
+    let h = '<div class="rsum"><b>' + rows.length + '</b> line · <b>' + new Set(rows.map(r => r.vname + '|' + r.billNo)).size + '</b> bill · Fresh <b>' + qn(T.f) +
+      '</b> · Plain <b>' + qn(T.p) + '</b> · Short <b>' + qn(T.s) + '</b> · Amount <b>₹' + money(T.a) + '</b></div>';
+    h += '<div class="rwrap"><table class="rtab">' + head;
+    groups.forEach(g => {
+      const t = sum(g.rows);
+      h += '<tr class="rg"><td colspan="' + cols + '">' + esc(g.k) + ' <span class="sub">(' + g.rows.length + ')</span></td>' + tot(t) + '<td></td></tr>';
+      g.rows.forEach(r => {
+        h += '<tr><td>' + fmtD(r.date) + '</td><td>' + esc(r.billNo) + (r.zohoNo ? '<div class="sub">Zoho ' + esc(r.zohoNo) + '</div>' : '') + '</td>' +
+          (IS_ADMIN ? '<td>' + esc(r.vname) + '</td>' : '') +
+          '<td>' + esc(r.po) + '</td><td>' + esc(r.item) + (r.work ? '<div class="sub">' + esc(r.work) + '</div>' : '') + '</td>' +
+          '<td class="n">' + qn(r.fresh) + '<div class="sub">@' + money(r.rate) + '</div></td>' +
+          '<td class="n">' + qn(r.plain) + (r.plain ? '<div class="sub">@' + money(r.plainRate) + '</div>' : '') + '</td>' +
+          '<td class="n">' + qn(r.short) + '</td><td class="n">₹' + money(r.amount) + '</td><td>' + esc(REP_ST[r.status] || r.status) + '</td></tr>';
+      });
+    });
+    h += '<tr class="rt"><td colspan="' + cols + '">Kul total</td>' + tot(T) + '<td></td></tr></table></div>';
+    $('repOut').innerHTML = h;
+  }
+
+  function repCsv() {
+    const rows = repFiltered();
+    if (!rows.length) return show('Download ke liye koi line nahi.');
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const head = ['Bill Date', 'Bill No', 'Vendor', 'Vendor Code', 'PO', 'Job Item', 'Job Detail', 'Fresh', 'Rate', 'Plain', 'Plain Rate', 'Short', 'Amount', 'Status', 'Zoho Bill No'];
+    const lines = [head.map(q).join(',')].concat(rows.map(r => [fmtD(r.date), r.billNo, r.vname, r.vcode, r.po, r.item, r.work,
+      r.fresh, r.rate, r.plain, r.plainRate, r.short, r.amount, REP_ST[r.status] || r.status, r.zohoNo].map(q).join(',')));
+    const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'Vendor bill report ' + $('rFrom').value + ' to ' + $('rTo').value + '.csv';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
 </script>
 </body>
 </html>
