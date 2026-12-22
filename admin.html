@@ -90,7 +90,7 @@
   </section>
 
   <section id="vApp" class="hide">
-    <div class="atabs"><button id="tBills" class="on" onclick="atab('bills')">Bills</button><button id="tRep" onclick="atab('rep')">Report</button></div>
+    <div class="atabs"><button id="tBills" class="on" onclick="atab('bills')">Bills</button><button id="tRep" onclick="atab('rep')">Report</button><button id="tVen" onclick="atab('ven')">Vendors</button></div>
     <div id="pBills">
     <div class="qrow">
       <input id="q" class="srch" type="search" placeholder="Bill no ya vendor ka naam / code se khojo" oninput="applySearch()" autocomplete="off">
@@ -99,6 +99,15 @@
     <div class="chips" id="chips"></div>
     <div class="sub hide" id="qinfo" style="margin:-4px 0 10px"></div>
     <div id="list"><div class="spin">Load ho raha hai…</div></div>
+    </div>
+    <div id="pVen" class="hide">
+      <div class="card">
+        <div class="sub" style="margin-bottom:6px">Naya vendor jodo (Zoho ka vendor number) – PIN apne aap banega</div>
+        <div class="qrow"><input id="vNew" class="srch" placeholder="VEN-4782 ya 4782" autocomplete="off" onkeydown="if(event.key==='Enter')venAdd()">
+          <button class="rbtn" style="flex:none;margin-bottom:10px" onclick="venAdd()">+ Vendor jodo</button></div>
+        <input id="vQ" class="srch" type="search" placeholder="Vendor naam / code se khojo" oninput="venRender()" autocomplete="off" style="margin:0">
+      </div>
+      <div class="card" id="venOut"><div class="spin">Load ho raha hai…</div></div>
     </div>
     <div id="pRep" class="hide">
       <div class="card rbar">
@@ -120,10 +129,62 @@
   let TOKEN = null, FILTER = 'PENDING', BILLS = [];
   const IS_ADMIN = true, REP_FN = 'adminReport';
   function atab(t) {
-    $('tBills').classList.toggle('on', t === 'bills'); $('tRep').classList.toggle('on', t === 'rep');
-    $('pBills').classList.toggle('hide', t !== 'bills'); $('pRep').classList.toggle('hide', t !== 'rep');
+    ['Bills', 'Rep', 'Ven'].forEach(k => {
+      $('t' + k).classList.toggle('on', t === k.toLowerCase() || (t === 'bills' && k === 'Bills'));
+      $('p' + k).classList.toggle('hide', !(t === k.toLowerCase() || (t === 'bills' && k === 'Bills')));
+    });
     $('btnRef').classList.toggle('hide', t !== 'bills');
     if (t === 'rep') repInit();
+    if (t === 'ven') venLoad();
+  }
+
+  // ================= VENDORS: list, naya vendor, PIN dekho / badlo, login band / chalu =================
+  let VEN = [], SHOWPIN = {};
+  function venLoad() {
+    $('venOut').innerHTML = '<div class="spin">Load ho raha hai…</div>';
+    call('adminVendors', [TOKEN], res => { VEN = res || []; venRender(); }, () => { $('venOut').innerHTML = ''; });
+  }
+  function venRender() {
+    const q = ($('vQ').value || '').trim().toLowerCase();
+    const rows = VEN.filter(v => !q || v.name.toLowerCase().indexOf(q) > -1 || v.code.toLowerCase().indexOf(q) > -1);
+    if (!rows.length) { $('venOut').innerHTML = '<div class="empty">Koi vendor nahi mila.</div>'; return; }
+    $('venOut').innerHTML = '<div class="sub" style="margin-bottom:8px">' + rows.length + ' vendor' + (q ? '' : ' · ' + VEN.filter(v => !v.active).length + ' band') + '</div>' +
+      '<div class="rwrap"><table class="rtab"><tr><th>Code</th><th>Vendor</th><th>PIN</th><th>Login</th><th>Last login</th><th></th></tr>' +
+      rows.map(v => {
+        const i = VEN.indexOf(v);
+        return '<tr' + (v.active ? '' : ' style="opacity:.55"') + '><td>' + esc(v.code) + '</td><td>' + esc(v.name) + (v.mobile ? '<div class="sub">' + esc(v.mobile) + '</div>' : '') + '</td>' +
+          '<td style="white-space:nowrap"><b style="font-family:monospace;font-size:14px">' + (SHOWPIN[v.vid] ? esc(v.pin) : '••••••') + '</b> ' +
+          '<button class="btn b-line" style="padding:3px 8px;font-size:12px" onclick="venShow(' + i + ')">' + (SHOWPIN[v.vid] ? 'Chhupao' : 'Dekho') + '</button></td>' +
+          '<td>' + (v.active ? 'Chalu' : '<b style="color:#8a1c1c">Band</b>') + '</td><td class="sub">' + esc(v.lastLogin || '–') + '</td>' +
+          '<td style="white-space:nowrap"><button class="btn b-line" style="padding:4px 8px;font-size:12px" onclick="venPin(' + i + ')">PIN badlo</button> ' +
+          '<button class="btn ' + (v.active ? 'b-bad' : 'b-ok') + '" style="padding:4px 8px;font-size:12px" onclick="venActive(' + i + ')">' + (v.active ? 'Band karo' : 'Chalu karo') + '</button></td></tr>';
+      }).join('') + '</table></div>';
+  }
+  function venShow(i) { const v = VEN[i]; SHOWPIN[v.vid] = !SHOWPIN[v.vid]; venRender(); }
+  function venAdd() {
+    const code = ($('vNew').value || '').trim();
+    if (!code) return show('Vendor number daalo, jaise VEN-4782.');
+    clearMsg();
+    call('adminAddVendor', [TOKEN, code], v => {
+      $('vNew').value = ''; VEN.push(v); VEN.sort((a, b) => a.name.localeCompare(b.name)); SHOWPIN[v.vid] = true;
+      $('vQ').value = v.code; venRender();
+      show(v.name + ' (' + v.code + ') jud gaya. PIN: ' + v.pin + ' – sirf isi vendor ko dena.', true);
+    });
+  }
+  function venPin(i) {
+    const v = VEN[i];
+    const p = window.prompt(v.name + ' (' + v.code + ') ka naya PIN likho (4–8 ank).\nKhali chhod ke OK dabao to naya PIN apne aap banega.', '');
+    if (p === null) return;
+    clearMsg();
+    call('adminVendorUpdate', [TOKEN, v.vid, { pin: p.trim() }], r => {
+      v.pin = r.pin; SHOWPIN[v.vid] = true; venRender();
+      show(v.name + ' ka naya PIN: ' + r.pin + ' – purana PIN ab nahi chalega.', true);
+    });
+  }
+  function venActive(i) {
+    const v = VEN[i], to = !v.active;
+    if (!window.confirm(v.name + ' ka login ' + (to ? 'CHALU' : 'BAND') + ' karna hai?')) return;
+    call('adminVendorUpdate', [TOKEN, v.vid, { active: to }], r => { v.active = r.active; venRender(); show(v.name + ' ka login ' + (to ? 'chalu' : 'band') + ' ho gaya.', true); });
   }
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
