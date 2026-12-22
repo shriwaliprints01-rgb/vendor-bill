@@ -114,11 +114,12 @@
         <div><label>From</label><input type="date" id="rFrom"></div>
         <div><label>To</label><input type="date" id="rTo"></div>
         <div><label>Vendor</label><select id="rVendor" onchange="repRender()"></select></div>
-        <div><label>Job item</label><select id="rItem" onchange="repRender()"></select></div>
+        <div><label>Job item (khojo)</label><input id="rItem" list="rItemList" placeholder="ZG1294 / naam likho" oninput="repRender()" autocomplete="off"><datalist id="rItemList"></datalist></div>
         <div><label>Bill / PO no</label><input id="rBill" oninput="repRender()" placeholder="khojo" autocomplete="off"></div>
         <div><label>Kaise dikhe</label><select id="rGroup" onchange="repRender()"><option value="vendor">Vendor wise</option><option value="date">Date wise</option><option value="bill">Bill no wise</option><option value="item">Job item wise</option></select></div>
         <div class="rbtns"><button class="rbtn" onclick="repLoad()">Report dikhao</button><button class="rbtn ghost" onclick="repCsv()">Excel</button></div>
       </div>
+      <div id="repJob"></div>
       <div class="card" id="repOut"></div>
     </div>
 
@@ -436,18 +437,19 @@
       };
       const uniq = f => Array.from(new Set(REP.map(f).filter(Boolean))).sort();
       fill('rVendor', uniq(r => r.vname), 'Sab vendor');
-      fill('rItem', uniq(r => r.item), 'Sab job item');
+      $('rItemList').innerHTML = uniq(r => r.item).map(v => '<option value="' + esc(v) + '">').join('');
       repRender();
     }, () => { $('repOut').innerHTML = ''; });
   }
 
   function repFiltered() {
-    const v = $('rVendor') ? $('rVendor').value : '', it = $('rItem').value, q = ($('rBill').value || '').trim().toLowerCase();
-    return REP.filter(r => (!v || r.vname === v) && (!it || r.item === it) &&
+    const v = $('rVendor') ? $('rVendor').value : '', it = ($('rItem').value || '').trim().toLowerCase(), q = ($('rBill').value || '').trim().toLowerCase();
+    return REP.filter(r => (!v || r.vname === v) && (!it || r.item.toLowerCase().indexOf(it) > -1) &&
       (!q || r.billNo.toLowerCase().indexOf(q) > -1 || r.po.toLowerCase().indexOf(q) > -1 || r.zohoNo.toLowerCase().indexOf(q) > -1));
   }
 
   function repRender() {
+    jobCheck();
     const rows = repFiltered(), by = $('rGroup').value;
     const sum = a => a.reduce((s, r) => { s.f += r.fresh; s.p += r.plain; s.s += r.short; s.a += r.amount; return s; }, { f: 0, p: 0, s: 0, a: 0 });
     if (!rows.length) { $('repOut').innerHTML = '<div class="empty">Is date / filter me koi bill nahi.</div>'; return; }
@@ -477,6 +479,46 @@
     });
     h += '<tr class="rt"><td colspan="' + cols + '">Kul total</td>' + tot(T) + '<td></td></tr></table></div>';
     $('repOut').innerHTML = h;
+  }
+
+  // ---- ek job item chuna ho to uska PO hisaab: PO pcs, bill hua, app me baaki, pending ----
+  const JOB_FN = IS_ADMIN ? 'adminJobStatus' : 'myJobStatus';
+  let JOB_CUR = '', JOB_CACHE = {};
+  function jobCheck() {
+    const t = ($('rItem').value || '').trim().toLowerCase();
+    const items = Array.from(new Set(REP.map(r => r.item)));
+    let item = items.find(x => x.toLowerCase() === t);
+    if (!item && t) { const m = items.filter(x => x.toLowerCase().indexOf(t) > -1); if (m.length === 1) item = m[0]; }
+    if (!item) { JOB_CUR = ''; $('repJob').innerHTML = ''; return; }
+    if (item === JOB_CUR) return;
+    JOB_CUR = item;
+    if (JOB_CACHE[item]) return jobRender(JOB_CACHE[item]);
+    $('repJob').innerHTML = '<div class="card"><div class="spin">' + esc(item) + ' ka PO hisaab aa raha hai…</div></div>';
+    call(JOB_FN, [TOKEN, item], res => { JOB_CACHE[item] = res; if (JOB_CUR === item) jobRender(res); },
+      () => { if (JOB_CUR === item) $('repJob').innerHTML = ''; });
+  }
+  function jobRender(d) {
+    if (!d.pos.length) { $('repJob').innerHTML = '<div class="card"><b>' + esc(d.item) + '</b><div class="sub">Is job ka JOBWORKS PO Zoho me nahi mila.</div></div>'; return; }
+    const box = (lab, val, col) => '<div style="flex:1;min-width:110px;border:1px solid var(--line);border-radius:8px;padding:8px 10px">' +
+      '<div class="sub" style="font-size:12px">' + lab + '</div><div style="font-size:20px;font-weight:700' + (col ? ';color:' + col : '') + '">' + qn(val) + '</div></div>';
+    $('repJob').innerHTML = d.pos.map(p => {
+      let h = '<div class="card"><div style="font-weight:700;margin-bottom:2px">' + esc(d.item) + '</div>' +
+        '<div class="sub" style="margin-bottom:8px">PO ' + esc(p.poNo) + ' · ' + fmtD(p.date) + (IS_ADMIN ? ' · ' + esc(p.vendor) : '') + ' · ' + esc(p.status.replace(/_/g, ' ')) + '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
+        box('PO pcs', p.qty) + box('Zoho me bill hua', p.billed) + box('App me aaya, Zoho baaki', p.appPending) +
+        box('Pending (aana baaki)', p.pending, p.pending < 0 ? '#b3261e' : '') + '</div>';
+      if (p.pending < 0) h += '<div style="color:#b3261e;font-size:13px;margin-bottom:6px"><b>Dhyan do:</b> PO se ' + qn(-p.pending) + ' pcs zyada aa gaye hain – check karo.</div>';
+      if (p.manualQty) h += '<div style="background:#fff4e0;border:1px solid #f0c98a;border-radius:8px;padding:6px 8px;font-size:13px;margin-bottom:8px">' +
+        '<b>' + qn(p.manualQty) + ' pcs</b> ke bill app ke bahar bane (app se pehle ya Zoho me seedha) – neeche <b>"Zoho me seedha"</b> wale bill check kar lo.</div>';
+      if (p.bills.length) h += '<div class="rwrap"><table class="rtab" style="min-width:0"><tr><th>Zoho bill</th><th>Date</th><th class="n">Pcs</th><th class="n">Amount</th><th>Kahan se</th></tr>' +
+        p.bills.map(b => '<tr' + (b.source === 'ZOHO' ? ' style="background:#fff4e0"' : '') + '><td>' + esc(b.billNo) + '</td><td>' + fmtD(b.date) + '</td><td class="n">' +
+          (b.qty == null ? '?' : qn(b.qty)) + '</td><td class="n">₹' + money(b.amount) + '</td><td>' +
+          (b.source === 'APP' ? 'App se' : '<b>Zoho me seedha</b> <span class="sub">(app se pehle / hath se)</span>') + '</td></tr>').join('') + '</table></div>';
+      else h += '<div class="sub">Zoho me abhi is PO par koi bill nahi.</div>';
+      if (p.appRows.length) h += '<div class="sub" style="margin:8px 0 4px">App me aaye, Zoho me abhi nahi gaye:</div><div class="rwrap"><table class="rtab" style="min-width:0"><tr><th>Bill no</th><th>Date</th><th class="n">Fresh</th><th class="n">Plain</th><th class="n">Short</th><th>Status</th></tr>' +
+        p.appRows.map(r => '<tr><td>' + esc(r.billNo) + '</td><td>' + fmtD(r.date) + '</td><td class="n">' + qn(r.fresh) + '</td><td class="n">' + qn(r.plain) + '</td><td class="n">' + qn(r.short) + '</td><td>' + esc(REP_ST[r.status] || r.status) + '</td></tr>').join('') + '</table></div>';
+      return h + '</div>';
+    }).join('');
   }
 
   function repCsv() {
