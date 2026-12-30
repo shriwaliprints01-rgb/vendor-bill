@@ -110,6 +110,22 @@
       <div class="card" id="venOut"><div class="spin">Load ho raha hai…</div></div>
     </div>
     <div id="pRep" class="hide">
+      <div class="atabs"><button id="sRep" class="on" onclick="rsub('rep')">Bill report</button><button id="sPo" onclick="rsub('po')">Vendor PO status</button></div>
+      <div id="rPoBox" class="hide">
+        <div class="card rbar">
+          <div><label>PO status</label><select id="pSt" onchange="poDates()">
+            <option value="pending">Pending (khula + aadha bill)</option><option value="open">Khula – bill nahi hua</option>
+            <option value="partial">Aadha bill hua</option><option value="billed">Poora bill (date se)</option><option value="all">Sab (date se)</option></select></div>
+          <div class="pdt hide"><label>PO date From</label><input type="date" id="pFrom"></div>
+          <div class="pdt hide"><label>PO date To</label><input type="date" id="pTo"></div>
+          <div><label>Vendor</label><select id="pVen" onchange="poRender()"><option value="">Sab vendor</option></select></div>
+          <div><label>Job item / PO no</label><input id="pQ" oninput="poRender()" placeholder="khojo" autocomplete="off"></div>
+          <div><label>Dikhao</label><select id="pBal" onchange="poRender()"><option value="">Sab PO</option><option value="bal">Sirf baaki wale</option><option value="over">PO se zyada aaye</option></select></div>
+          <div class="rbtns"><button class="rbtn" onclick="poLoad()">PO status dikhao</button><button class="rbtn ghost" onclick="poCsv()">Excel</button></div>
+        </div>
+        <div class="card" id="poOut"><div class="empty">Status chun ke "PO status dikhao" dabao.</div></div>
+      </div>
+      <div id="rBillBox">
       <div class="card rbar">
         <div><label>From</label><input type="date" id="rFrom"></div>
         <div><label>To</label><input type="date" id="rTo"></div>
@@ -121,6 +137,7 @@
       </div>
       <div id="repJob"></div>
       <div class="card" id="repOut"></div>
+      </div>
     </div>
 
   </section>
@@ -137,6 +154,75 @@
     $('btnRef').classList.toggle('hide', t !== 'bills');
     if (t === 'rep') repInit();
     if (t === 'ven') venLoad();
+  }
+
+  // ================= VENDOR PO STATUS (admin report) =================
+  let PO = [];
+  const PO_ST = { open: 'Khula', partially_billed: 'Aadha bill', billed: 'Poora bill' };
+  function rsub(t) {
+    $('sRep').classList.toggle('on', t === 'rep'); $('sPo').classList.toggle('on', t === 'po');
+    $('rBillBox').classList.toggle('hide', t !== 'rep'); $('rPoBox').classList.toggle('hide', t !== 'po');
+    if (t === 'po' && !PO.length) poDates();
+  }
+  function poDates() {
+    const d = ['billed', 'all'].indexOf($('pSt').value) > -1;
+    document.querySelectorAll('.pdt').forEach(e => e.classList.toggle('hide', !d));
+    if (d && !$('pFrom').value) {
+      const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+      $('pFrom').value = today.slice(0, 8) + '01'; $('pTo').value = today;
+    }
+  }
+  function poLoad() {
+    const st = $('pSt').value, d = ['billed', 'all'].indexOf(st) > -1;
+    if (d && (!$('pFrom').value || !$('pTo').value)) return show('PO date From aur To chuno.');
+    clearMsg();
+    $('poOut').innerHTML = '<div class="spin">Zoho se PO aa rahe hain… (pehli baar thoda samay lagta hai)</div>';
+    call('adminPoStatus', [TOKEN, st, $('pFrom').value, $('pTo').value], rows => {
+      PO = rows || [];
+      const cur = $('pVen').value, vens = Array.from(new Set(PO.map(r => r.vendor))).sort();
+      $('pVen').innerHTML = '<option value="">Sab vendor (' + vens.length + ')</option>' + vens.map(v => '<option>' + esc(v) + '</option>').join('');
+      if (vens.indexOf(cur) > -1) $('pVen').value = cur;
+      poRender();
+    }, () => { $('poOut').innerHTML = ''; });
+  }
+  function poFiltered() {
+    const v = $('pVen').value, q = ($('pQ').value || '').trim().toLowerCase(), bal = $('pBal').value;
+    return PO.filter(r => (!v || r.vendor === v) && (!q || r.item.toLowerCase().indexOf(q) > -1 || r.poNo.toLowerCase().indexOf(q) > -1) &&
+      (!bal || (bal === 'bal' ? r.bal > 0 : r.bal < 0)));
+  }
+  function poRender() {
+    const rows = poFiltered();
+    if (!PO.length) return;
+    if (!rows.length) { $('poOut').innerHTML = '<div class="empty">Is filter me koi PO nahi.</div>'; return; }
+    const sum = a => a.reduce((t, r) => { t.q += r.qty; t.b += r.billed; t.a += r.app; t.r += r.rec; t.l += r.bal; return t; }, { q: 0, b: 0, a: 0, r: 0, l: 0 });
+    const tds = t => '<td class="n">' + qn(t.q) + '</td><td class="n">' + qn(t.b) + '</td><td class="n">' + qn(t.a) + '</td><td class="n">' + qn(t.r) +
+      '</td><td class="n"' + (t.l < 0 ? ' style="color:#b3261e"' : '') + '>' + qn(t.l) + '</td>';
+    const groups = [], idx = {};
+    rows.forEach(r => { if (!(r.vendor in idx)) { idx[r.vendor] = groups.length; groups.push({ v: r.vendor, rows: [] }); } groups[idx[r.vendor]].rows.push(r); });
+    const T = sum(rows);
+    let h = '<div class="rsum"><b>' + rows.length + '</b> PO · <b>' + groups.length + '</b> vendor · PO pcs <b>' + qn(T.q) + '</b> · Kul aaya <b>' + qn(T.r) +
+      '</b> · Baaki <b>' + qn(T.l) + '</b></div><div class="rwrap"><table class="rtab"><tr><th>PO</th><th>Date</th><th>Job item</th><th>Status</th>' +
+      '<th class="n">PO pcs</th><th class="n">Zoho bill</th><th class="n">App me (Zoho baaki)</th><th class="n">Kul aaya</th><th class="n">Baaki</th></tr>';
+    groups.forEach(g => {
+      h += '<tr class="rg"><td colspan="4">' + esc(g.v) + ' <span class="sub">(' + g.rows.length + ' PO)</span></td>' + tds(sum(g.rows)) + '</tr>';
+      g.rows.forEach(r => {
+        h += '<tr><td>' + esc(r.poNo) + '</td><td>' + fmtD(r.date) + '</td><td>' + esc(r.item) + '</td><td>' + esc(PO_ST[r.status] || r.status) + '</td>' +
+          tds({ q: r.qty, b: r.billed, a: r.app, r: r.rec, l: r.bal }) + '</tr>';
+      });
+    });
+    h += '<tr class="rt"><td colspan="4">Kul total</td>' + tds(T) + '</tr></table></div>';
+    $('poOut').innerHTML = h;
+  }
+  function poCsv() {
+    const rows = poFiltered();
+    if (!rows.length) return show('Download ke liye koi PO nahi.');
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const head = ['Vendor', 'PO No', 'PO Date', 'Job Item', 'Status', 'PO Pcs', 'Zoho Bill Pcs', 'App me (Zoho baaki)', 'Kul Aaya', 'Baaki'];
+    const lines = [head.map(q).join(',')].concat(rows.map(r => [r.vendor, r.poNo, fmtD(r.date), r.item, PO_ST[r.status] || r.status,
+      r.qty, r.billed, r.app, r.rec, r.bal].map(q).join(',')));
+    const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Vendor PO status.csv';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
 
   // ================= VENDORS: list, naya vendor, PIN dekho / badlo, login band / chalu =================
