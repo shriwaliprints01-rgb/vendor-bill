@@ -128,6 +128,7 @@
           <div><label>Dikhao</label><select id="pBal" onchange="poRender()"><option value="">Sab PO</option><option value="bal">Sirf baaki wale</option><option value="over">PO se zyada aaye</option></select></div>
           <div class="rbtns"><button class="rbtn" onclick="poLoad()">PO status dikhao</button><button class="rbtn ghost" onclick="poCsv()">Excel</button></div>
         </div>
+        <div class="sub" id="poAt" style="margin:-4px 0 8px"></div>
         <div class="card" id="poOut"><div class="empty">Status chun ke "PO status dikhao" dabao.</div></div>
       </div>
       <div id="rBillBox">
@@ -163,12 +164,27 @@
   }
 
   // ================= VENDOR PO STATUS (admin report) =================
-  let PO = [];
+  let PO = [], JWV = [], JWV_LOADED = false;
+  function poAt(at) {
+    if (!at) return;
+    $('poAt').innerHTML = 'Zoho data: PO <b>' + esc(at.po || '–') + '</b> tak ka · Vendor list <b>' + esc(at.jw || '–') + '</b> tak ki · ' +
+      '<a href="#" onclick="poRefresh();return false">Zoho se abhi taaza karo</a> <span class="sub">(PO 2 ghante se purana aur vendor list 1 din se purani ho to apne aap taaza ho jaati hai)</span>';
+  }
+  function poRefresh() {
+    if (!window.confirm('Zoho se PO aur JOB WORK vendor list abhi dobara laayein? Isme 1–2 minute lag sakte hain.')) return;
+    $('poOut').innerHTML = '<div class="spin">Zoho se taaza data aa raha hai…</div>';
+    call('adminPoRefresh', [TOKEN], at => { poAt(at); JWV_LOADED = false; poVendors(); poLoad(); }, () => { $('poOut').innerHTML = ''; });
+  }
+  function poVendors() {
+    if (JWV_LOADED) return;
+    JWV_LOADED = true;
+    call('adminJwVendors', [TOKEN], r => { JWV = r.names || []; poAt(r.at); }, () => { JWV_LOADED = false; });
+  }
   const PO_ST = { open: 'Khula', partially_billed: 'Aadha bill', billed: 'Poora bill' };
   function rsub(t) {
     $('sRep').classList.toggle('on', t === 'rep'); $('sPo').classList.toggle('on', t === 'po');
     $('rBillBox').classList.toggle('hide', t !== 'rep'); $('rPoBox').classList.toggle('hide', t !== 'po');
-    if (t === 'po' && !PO.length) poDates();
+    if (t === 'po') { poDates(); poVendors(); if (!PO.length) poLoad(); }
   }
   function poDates() {
     const d = ['billed', 'all'].indexOf($('pSt').value) > -1;
@@ -182,9 +198,10 @@
     const st = $('pSt').value, d = ['billed', 'all'].indexOf(st) > -1;
     if (d && (!$('pFrom').value || !$('pTo').value)) return show('PO date From aur To chuno.');
     clearMsg();
-    $('poOut').innerHTML = '<div class="spin">Zoho se PO aa rahe hain… (pehli baar thoda samay lagta hai)</div>';
-    call('adminPoStatus', [TOKEN, st, $('pFrom').value, $('pTo').value], rows => {
-      PO = rows || [];
+    $('poOut').innerHTML = '<div class="spin">PO status aa raha hai…</div>';
+    call('adminPoStatus', [TOKEN, st, $('pFrom').value, $('pTo').value], res => {
+      PO = (res && res.rows) || res || [];
+      if (res && res.at) poAt(res.at);
       poRender();
     }, () => { $('poOut').innerHTML = ''; });
   }
@@ -650,7 +667,7 @@
   const uniqOf = (arr, f) => Array.from(new Set(arr.map(f).filter(Boolean))).sort();
   comboSetup('rItem', () => uniqOf(REP, r => r.item), repRender);
   comboSetup('rVendor', () => uniqOf(REP, r => r.vname), repRender);
-  comboSetup('pVen', () => uniqOf(PO, r => r.vendor), poRender);
+  comboSetup('pVen', () => JWV.length ? JWV : uniqOf(PO, r => r.vendor), poRender);
 </script>
 </body>
 </html>
