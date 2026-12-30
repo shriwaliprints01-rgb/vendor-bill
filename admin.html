@@ -118,7 +118,7 @@
             <option value="partial">Aadha bill hua</option><option value="billed">Poora bill (date se)</option><option value="all">Sab (date se)</option></select></div>
           <div class="pdt hide"><label>PO date From</label><input type="date" id="pFrom"></div>
           <div class="pdt hide"><label>PO date To</label><input type="date" id="pTo"></div>
-          <div><label>Vendor</label><select id="pVen" onchange="poRender()"><option value="">Sab vendor</option></select></div>
+          <div><label>Vendor (khojo)</label><input id="pVen" list="pVenList" placeholder="naam likho" oninput="poRender()" autocomplete="off"><datalist id="pVenList"></datalist></div>
           <div><label>Job item / PO no</label><input id="pQ" oninput="poRender()" placeholder="khojo" autocomplete="off"></div>
           <div><label>Dikhao</label><select id="pBal" onchange="poRender()"><option value="">Sab PO</option><option value="bal">Sirf baaki wale</option><option value="over">PO se zyada aaye</option></select></div>
           <div class="rbtns"><button class="rbtn" onclick="poLoad()">PO status dikhao</button><button class="rbtn ghost" onclick="poCsv()">Excel</button></div>
@@ -129,9 +129,10 @@
       <div class="card rbar">
         <div><label>From</label><input type="date" id="rFrom"></div>
         <div><label>To</label><input type="date" id="rTo"></div>
-        <div><label>Vendor</label><select id="rVendor" onchange="repRender()"></select></div>
+        <div><label>Vendor (khojo)</label><input id="rVendor" list="rVendorList" placeholder="naam / code likho" oninput="repRender()" autocomplete="off"><datalist id="rVendorList"></datalist></div>
         <div><label>Job item (khojo)</label><input id="rItem" list="rItemList" placeholder="ZG1294 / naam likho" oninput="repRender()" autocomplete="off"><datalist id="rItemList"></datalist></div>
         <div><label>Bill / PO no</label><input id="rBill" oninput="repRender()" placeholder="khojo" autocomplete="off"></div>
+        <div><label>PO status</label><select id="rPoSt" onchange="repRender()"><option value="">Sab PO</option><option value="pending">Pending (khula + aadha bill)</option><option value="open">Khula</option><option value="partially_billed">Aadha bill</option><option value="billed">Poora bill</option></select></div>
         <div><label>Kaise dikhe</label><select id="rGroup" onchange="repRender()"><option value="vendor">Vendor wise</option><option value="date">Date wise</option><option value="bill">Bill no wise</option><option value="item">Job item wise</option></select></div>
         <div class="rbtns"><button class="rbtn" onclick="repLoad()">Report dikhao</button><button class="rbtn ghost" onclick="repCsv()">Excel</button></div>
       </div>
@@ -179,15 +180,14 @@
     $('poOut').innerHTML = '<div class="spin">Zoho se PO aa rahe hain… (pehli baar thoda samay lagta hai)</div>';
     call('adminPoStatus', [TOKEN, st, $('pFrom').value, $('pTo').value], rows => {
       PO = rows || [];
-      const cur = $('pVen').value, vens = Array.from(new Set(PO.map(r => r.vendor))).sort();
-      $('pVen').innerHTML = '<option value="">Sab vendor (' + vens.length + ')</option>' + vens.map(v => '<option>' + esc(v) + '</option>').join('');
-      if (vens.indexOf(cur) > -1) $('pVen').value = cur;
+      const vens = Array.from(new Set(PO.map(r => r.vendor))).sort();
+      $('pVenList').innerHTML = vens.map(v => '<option value="' + esc(v) + '">').join('');
       poRender();
     }, () => { $('poOut').innerHTML = ''; });
   }
   function poFiltered() {
-    const v = $('pVen').value, q = ($('pQ').value || '').trim().toLowerCase(), bal = $('pBal').value;
-    return PO.filter(r => (!v || r.vendor === v) && (!q || r.item.toLowerCase().indexOf(q) > -1 || r.poNo.toLowerCase().indexOf(q) > -1) &&
+    const v = nz($('pVen').value), q = ($('pQ').value || '').trim().toLowerCase(), bal = $('pBal').value;
+    return PO.filter(r => (!v || nz(r.vendor).indexOf(v) > -1) && (!q || r.item.toLowerCase().indexOf(q) > -1 || r.poNo.toLowerCase().indexOf(q) > -1) &&
       (!bal || (bal === 'bal' ? r.bal > 0 : r.bal < 0)));
   }
   function poRender() {
@@ -500,6 +500,8 @@
   const REP_ST = { 'PENDING':'Pending', 'VERIFIED':'Verified', 'ZOHO DONE':'Zoho me ho gaya', 'ERROR':'Zoho error', 'CREDIT PENDING':'Credit pending' };
   const fmtD = d => d ? d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4) : '';
   const qn = n => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const nz = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const PO_STL = { open: 'Khula', partially_billed: 'Aadha bill', billed: 'Poora bill' };
 
   function repInit() {
     if ($('rFrom').value) return;
@@ -522,15 +524,17 @@
         if (vals.indexOf(cur) > -1) el.value = cur;
       };
       const uniq = f => Array.from(new Set(REP.map(f).filter(Boolean))).sort();
-      fill('rVendor', uniq(r => r.vname), 'Sab vendor');
+      $('rVendorList').innerHTML = uniq(r => r.vname).map(v => '<option value="' + esc(v) + '">').join('');
       $('rItemList').innerHTML = uniq(r => r.item).map(v => '<option value="' + esc(v) + '">').join('');
       repRender();
     }, () => { $('repOut').innerHTML = ''; });
   }
 
   function repFiltered() {
-    const v = $('rVendor') ? $('rVendor').value : '', it = ($('rItem').value || '').trim().toLowerCase(), q = ($('rBill').value || '').trim().toLowerCase();
-    return REP.filter(r => (!v || r.vname === v) && (!it || r.item.toLowerCase().indexOf(it) > -1) &&
+    const v = $('rVendor') ? nz($('rVendor').value) : '', it = ($('rItem').value || '').trim().toLowerCase(), q = ($('rBill').value || '').trim().toLowerCase();
+    const ps = $('rPoSt').value;
+    return REP.filter(r => (!v || nz(r.vname + ' ' + r.vcode).indexOf(v) > -1) && (!it || r.item.toLowerCase().indexOf(it) > -1) &&
+      (!ps || (ps === 'pending' ? r.poStatus !== 'billed' : r.poStatus === ps)) &&
       (!q || r.billNo.toLowerCase().indexOf(q) > -1 || r.po.toLowerCase().indexOf(q) > -1 || r.zohoNo.toLowerCase().indexOf(q) > -1));
   }
 
@@ -557,7 +561,7 @@
       g.rows.forEach(r => {
         h += '<tr><td>' + fmtD(r.date) + '</td><td>' + esc(r.billNo) + (r.zohoNo ? '<div class="sub">Zoho ' + esc(r.zohoNo) + '</div>' : '') + '</td>' +
           (IS_ADMIN ? '<td>' + esc(r.vname) + '</td>' : '') +
-          '<td>' + esc(r.po) + '</td><td>' + esc(r.item) + (r.work ? '<div class="sub">' + esc(r.work) + '</div>' : '') + '</td>' +
+          '<td>' + esc(r.po) + (r.poStatus ? '<div class="sub">' + (PO_STL[r.poStatus] || r.poStatus) + '</div>' : '') + '</td><td>' + esc(r.item) + (r.work ? '<div class="sub">' + esc(r.work) + '</div>' : '') + '</td>' +
           '<td class="n">' + qn(r.fresh) + '<div class="sub">@' + money(r.rate) + '</div></td>' +
           '<td class="n">' + qn(r.plain) + (r.plain ? '<div class="sub">@' + money(r.plainRate) + '</div>' : '') + '</td>' +
           '<td class="n">' + qn(r.short) + '</td><td class="n">₹' + money(r.amount) + '</td><td>' + esc(REP_ST[r.status] || r.status) + '</td></tr>';
@@ -611,8 +615,8 @@
     const rows = repFiltered();
     if (!rows.length) return show('Download ke liye koi line nahi.');
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const head = ['Bill Date', 'Bill No', 'Vendor', 'Vendor Code', 'PO', 'Job Item', 'Job Detail', 'Fresh', 'Rate', 'Plain', 'Plain Rate', 'Short', 'Amount', 'Status', 'Zoho Bill No'];
-    const lines = [head.map(q).join(',')].concat(rows.map(r => [fmtD(r.date), r.billNo, r.vname, r.vcode, r.po, r.item, r.work,
+    const head = ['Bill Date', 'Bill No', 'Vendor', 'Vendor Code', 'PO', 'PO Status', 'Job Item', 'Job Detail', 'Fresh', 'Rate', 'Plain', 'Plain Rate', 'Short', 'Amount', 'Status', 'Zoho Bill No'];
+    const lines = [head.map(q).join(',')].concat(rows.map(r => [fmtD(r.date), r.billNo, r.vname, r.vcode, r.po, PO_STL[r.poStatus] || '', r.item, r.work,
       r.fresh, r.rate, r.plain, r.plainRate, r.short, r.amount, REP_ST[r.status] || r.status, r.zohoNo].map(q).join(',')));
     const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
