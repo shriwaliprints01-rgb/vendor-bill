@@ -21,6 +21,11 @@
   .b-line { background:#fff; color:var(--ink); border:1px solid var(--line); } .b-bad { background:#fff; color:var(--bad); border:1px solid #e9b8b8; }
   .wide { width:100%; padding:13px; font-size:16px; margin-top:14px; }
   .srch { width:100%; box-sizing:border-box; padding:10px 12px; font-size:15px; border:1px solid var(--line); border-radius:10px; margin-bottom:10px; background:#fff; }
+  .cbx { position:relative; }
+  .cbl { position:absolute; z-index:30; left:0; right:0; top:100%; margin-top:2px; max-height:260px; overflow:auto; background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 18px rgba(0,0,0,.12); }
+  .cbl div { padding:8px 10px; font-size:14px; cursor:pointer; border-bottom:1px solid #f2ece4; }
+  .cbl div:hover { background:#f6efe6; }
+  .cbl .cbn { color:var(--mut); cursor:default; }
   .rbar { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px 10px; align-items:end; }
   .rbar label { display:block; font-size:12px; color:var(--mut); margin:0 0 3px; }
   .rbar input, .rbar select { width:100%; box-sizing:border-box; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; }
@@ -118,7 +123,7 @@
             <option value="partial">Aadha bill hua</option><option value="billed">Poora bill (date se)</option><option value="all">Sab (date se)</option></select></div>
           <div class="pdt hide"><label>PO date From</label><input type="date" id="pFrom"></div>
           <div class="pdt hide"><label>PO date To</label><input type="date" id="pTo"></div>
-          <div><label>Vendor (khojo)</label><input id="pVen" list="pVenList" placeholder="naam likho" oninput="poRender()" autocomplete="off"><datalist id="pVenList"></datalist></div>
+          <div><label>Vendor (khojo)</label><div class="cbx"><input id="pVen" placeholder="naam likho" autocomplete="off"><div class="cbl hide" id="pVenL"></div></div></div>
           <div><label>Job item / PO no</label><input id="pQ" oninput="poRender()" placeholder="khojo" autocomplete="off"></div>
           <div><label>Dikhao</label><select id="pBal" onchange="poRender()"><option value="">Sab PO</option><option value="bal">Sirf baaki wale</option><option value="over">PO se zyada aaye</option></select></div>
           <div class="rbtns"><button class="rbtn" onclick="poLoad()">PO status dikhao</button><button class="rbtn ghost" onclick="poCsv()">Excel</button></div>
@@ -129,8 +134,8 @@
       <div class="card rbar">
         <div><label>From</label><input type="date" id="rFrom"></div>
         <div><label>To</label><input type="date" id="rTo"></div>
-        <div><label>Vendor (khojo)</label><input id="rVendor" list="rVendorList" placeholder="naam / code likho" oninput="repRender()" autocomplete="off"><datalist id="rVendorList"></datalist></div>
-        <div><label>Job item (khojo)</label><input id="rItem" list="rItemList" placeholder="ZG1294 / naam likho" oninput="repRender()" autocomplete="off"><datalist id="rItemList"></datalist></div>
+        <div><label>Vendor (khojo)</label><div class="cbx"><input id="rVendor" placeholder="naam / code likho" autocomplete="off"><div class="cbl hide" id="rVendorL"></div></div></div>
+        <div><label>Job item (khojo)</label><div class="cbx"><input id="rItem" placeholder="ZG1294 / naam likho" autocomplete="off"><div class="cbl hide" id="rItemL"></div></div></div>
         <div><label>Bill / PO no</label><input id="rBill" oninput="repRender()" placeholder="khojo" autocomplete="off"></div>
         <div><label>PO status</label><select id="rPoSt" onchange="repRender()"><option value="">Sab PO</option><option value="pending">Pending (khula + aadha bill)</option><option value="open">Khula</option><option value="partially_billed">Aadha bill</option><option value="billed">Poora bill</option></select></div>
         <div><label>Kaise dikhe</label><select id="rGroup" onchange="repRender()"><option value="vendor">Vendor wise</option><option value="date">Date wise</option><option value="bill">Bill no wise</option><option value="item">Job item wise</option></select></div>
@@ -180,8 +185,6 @@
     $('poOut').innerHTML = '<div class="spin">Zoho se PO aa rahe hain… (pehli baar thoda samay lagta hai)</div>';
     call('adminPoStatus', [TOKEN, st, $('pFrom').value, $('pTo').value], rows => {
       PO = rows || [];
-      const vens = Array.from(new Set(PO.map(r => r.vendor))).sort();
-      $('pVenList').innerHTML = vens.map(v => '<option value="' + esc(v) + '">').join('');
       poRender();
     }, () => { $('poOut').innerHTML = ''; });
   }
@@ -524,8 +527,6 @@
         if (vals.indexOf(cur) > -1) el.value = cur;
       };
       const uniq = f => Array.from(new Set(REP.map(f).filter(Boolean))).sort();
-      $('rVendorList').innerHTML = uniq(r => r.vname).map(v => '<option value="' + esc(v) + '">').join('');
-      $('rItemList').innerHTML = uniq(r => r.item).map(v => '<option value="' + esc(v) + '">').join('');
       repRender();
     }, () => { $('repOut').innerHTML = ''; });
   }
@@ -550,8 +551,9 @@
     const T = sum(rows);
     const tot = t => '<td class="n">' + qn(t.f) + '</td><td class="n">' + qn(t.p) + '</td><td class="n">' + qn(t.s) + '</td><td class="n">₹' + money(t.a) + '</td>';
     const head = '<tr><th>Date</th><th>Bill no</th>' + (IS_ADMIN ? '<th>Vendor</th>' : '') +
-      '<th>PO</th><th>Job item</th><th class="n">Fresh</th><th class="n">Plain</th><th class="n">Short</th><th class="n">Amount</th><th>Status</th></tr>';
-    const cols = IS_ADMIN ? 5 : 4;
+      '<th>PO</th><th>Job item</th><th class="n">PO pcs</th><th class="n">Kul aaya</th><th class="n">Baaki</th><th class="n">Fresh</th><th class="n">Plain</th><th class="n">Short</th><th class="n">Amount</th><th>Status</th></tr>';
+    const cols = IS_ADMIN ? 8 : 7;
+    const pq = v => v == null ? '–' : qn(v);
     let h = '<div class="rsum"><b>' + rows.length + '</b> line · <b>' + new Set(rows.map(r => r.vname + '|' + r.billNo)).size + '</b> bill · Fresh <b>' + qn(T.f) +
       '</b> · Plain <b>' + qn(T.p) + '</b> · Short <b>' + qn(T.s) + '</b> · Amount <b>₹' + money(T.a) + '</b></div>';
     h += '<div class="rwrap"><table class="rtab">' + head;
@@ -562,6 +564,7 @@
         h += '<tr><td>' + fmtD(r.date) + '</td><td>' + esc(r.billNo) + (r.zohoNo ? '<div class="sub">Zoho ' + esc(r.zohoNo) + '</div>' : '') + '</td>' +
           (IS_ADMIN ? '<td>' + esc(r.vname) + '</td>' : '') +
           '<td>' + esc(r.po) + (r.poStatus ? '<div class="sub">' + (PO_STL[r.poStatus] || r.poStatus) + '</div>' : '') + '</td><td>' + esc(r.item) + (r.work ? '<div class="sub">' + esc(r.work) + '</div>' : '') + '</td>' +
+          '<td class="n">' + pq(r.poQty) + '</td><td class="n">' + pq(r.poRec) + '</td><td class="n"' + (r.poBal < 0 ? ' style="color:#b3261e"' : '') + '><b>' + pq(r.poBal) + '</b></td>' +
           '<td class="n">' + qn(r.fresh) + '<div class="sub">@' + money(r.rate) + '</div></td>' +
           '<td class="n">' + qn(r.plain) + (r.plain ? '<div class="sub">@' + money(r.plainRate) + '</div>' : '') + '</td>' +
           '<td class="n">' + qn(r.short) + '</td><td class="n">₹' + money(r.amount) + '</td><td>' + esc(REP_ST[r.status] || r.status) + '</td></tr>';
@@ -615,8 +618,8 @@
     const rows = repFiltered();
     if (!rows.length) return show('Download ke liye koi line nahi.');
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const head = ['Bill Date', 'Bill No', 'Vendor', 'Vendor Code', 'PO', 'PO Status', 'Job Item', 'Job Detail', 'Fresh', 'Rate', 'Plain', 'Plain Rate', 'Short', 'Amount', 'Status', 'Zoho Bill No'];
-    const lines = [head.map(q).join(',')].concat(rows.map(r => [fmtD(r.date), r.billNo, r.vname, r.vcode, r.po, PO_STL[r.poStatus] || '', r.item, r.work,
+    const head = ['Bill Date', 'Bill No', 'Vendor', 'Vendor Code', 'PO', 'PO Status', 'PO Pcs', 'PO Kul Aaya', 'PO Baaki', 'Job Item', 'Job Detail', 'Fresh', 'Rate', 'Plain', 'Plain Rate', 'Short', 'Amount', 'Status', 'Zoho Bill No'];
+    const lines = [head.map(q).join(',')].concat(rows.map(r => [fmtD(r.date), r.billNo, r.vname, r.vcode, r.po, PO_STL[r.poStatus] || '', r.poQty, r.poRec, r.poBal, r.item, r.work,
       r.fresh, r.rate, r.plain, r.plainRate, r.short, r.amount, REP_ST[r.status] || r.status, r.zohoNo].map(q).join(',')));
     const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -624,6 +627,30 @@
     a.download = 'Vendor bill report ' + $('rFrom').value + ' to ' + $('rTo').value + '.csv';
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
+
+  // ---- khojne wala dropdown: box par click karte hi list khule, likhte hi chhote ----
+  function comboSetup(id, getItems, cb) {
+    const inp = $(id), L = $(id + 'L');
+    if (!inp || !L) return;
+    const draw = () => {
+      const q = nz(inp.value), all = getItems(), it = all.filter(x => !q || nz(x).indexOf(q) > -1).slice(0, 150);
+      L.innerHTML = (q ? '<div data-v="" class="cbn" style="cursor:pointer">✕ Sab (filter hatao)</div>' : '') +
+        (it.length ? it.map(x => '<div data-v="' + esc(x) + '">' + esc(x) + '</div>').join('') :
+          '<div class="cbn">' + (all.length ? 'Koi nahi mila' : 'Pehle list load karo') + '</div>');
+      L.classList.remove('hide');
+    };
+    inp.addEventListener('focus', draw);
+    inp.addEventListener('input', () => { draw(); cb(); });
+    inp.addEventListener('blur', () => setTimeout(() => L.classList.add('hide'), 200));
+    L.addEventListener('mousedown', e => {
+      const d = e.target.closest('[data-v]'); if (!d) return;
+      e.preventDefault(); inp.value = d.getAttribute('data-v'); L.classList.add('hide'); cb(); inp.blur();
+    });
+  }
+  const uniqOf = (arr, f) => Array.from(new Set(arr.map(f).filter(Boolean))).sort();
+  comboSetup('rItem', () => uniqOf(REP, r => r.item), repRender);
+  comboSetup('rVendor', () => uniqOf(REP, r => r.vname), repRender);
+  comboSetup('pVen', () => uniqOf(PO, r => r.vendor), poRender);
 </script>
 </body>
 </html>
