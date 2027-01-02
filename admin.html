@@ -326,7 +326,22 @@
     call('adminLogin', [pin], res => { $('btnLogin').disabled = false; TOKEN = res.token; store('atk', TOKEN); enter(); },
       () => { $('btnLogin').disabled = false; });
   }
+  // page ka version: admin.html badle to ise bhi badlo – purana (cache) page khula ho to upar "Refresh karo" aayega
+  const PAGE_VER = '23';
+  function checkVer() {
+    if (location.hostname.indexOf('github.io') < 0) return;
+    fetch(location.pathname + '?nv=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(t => {
+      const m = t.match(/const PAGE_VER = '(\d+)'/);
+      if (!m || m[1] === PAGE_VER || $('verBar')) return;
+      const d = document.createElement('div');
+      d.id = 'verBar';
+      d.style.cssText = 'position:sticky;top:0;z-index:99;background:#fff3c4;border-bottom:1px solid #e0c060;padding:10px;text-align:center;font-size:14px';
+      d.innerHTML = 'Is page ka naya version aa gaya hai. <button class="btn b-main" style="margin-left:8px" onclick="location.replace(location.pathname + \'?v=' + m[1] + '\')">Refresh karo</button>';
+      document.body.insertBefore(d, document.body.firstChild);
+    }).catch(() => {});
+  }
   function enter() {
+    checkVer();
     $('vLogin').classList.add('hide'); $('vApp').classList.remove('hide');
     $('btnOut').classList.remove('hide'); $('btnRef').classList.remove('hide');
     loadList();
@@ -424,6 +439,8 @@
         '</div>';
     }).join('');
     BILLS.forEach((b, i) => summary(i));
+    // jin bill ka Zoho bill ban chuka aur sirf credit baaki hai, unka warehouse stock apne aap dikhao
+    BILLS.forEach((b, i) => { if (b.started && $('wh' + i)) vcStock(i); });
   }
 
   const r2 = n => Math.round(n * 100) / 100;
@@ -460,7 +477,7 @@
             (it.chosen === w.id && w.stock >= it.short ? ' selected' : '') + '>' + esc(w.name) + ' – ' + w.stock + ' pcs' +
             (w.stock < it.short ? ' (kam hai)' : '') + '</option>').join('') + '</select></div>';
       }).join('') + '<div class="desc"><a href="#" onclick="vcStock(' + i + ');return false">Stock dobara dekho</a></div>';
-    }, () => { box.innerHTML = '<a href="#" onclick="vcStock(' + i + ');return false">Warehouse stock dekho</a>'; });
+    }, m => { box.innerHTML = '<b style="color:#8a1c1c">Stock nahi aaya: ' + esc(m || '') + '</b> · <a href="#" onclick="vcStock(' + i + ');return false">Dobara try karo</a>'; });
   }
   // chuna hua warehouse: { itemId: warehouseId } – koi stock wala item bina warehouse ho to null
   function vcWhOf(i) {
