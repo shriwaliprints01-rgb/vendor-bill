@@ -431,17 +431,51 @@
   // short ka vendor credit: GST registered vendor ho to admin chune – GST me ya Non-GST me
   function vcBox(b, i, st) {
     if (!(shortOf(b) > 0) || b.vcNo || st === 'REJECTED' || st === 'ZOHO DONE') return '';
+    let tax = '';
     if (b.gstType === 'registered') {
       const cur = b.vcTax || 'GST';
       const opt = (v, t) => '<label style="margin-right:14px;white-space:nowrap"><input type="radio" name="vt' + i + '" value="' + v + '"' +
         (cur === v ? ' checked' : '') + ' onchange="summary(' + i + ')"> ' + t + '</label>';
-      return '<div class="note" style="margin-top:10px"><b>Short ka Vendor Credit:</b> ' +
-        opt('GST', 'GST ke saath') + opt('NON-GST', 'Non-GST (VENDERS CN)') +
-        '<div class="desc" id="vc' + i + '"></div></div>';
+      tax = opt('GST', 'GST ke saath') + opt('NON-GST', 'Non-GST (VENDERS CN)') + '<div class="desc" id="vc' + i + '"></div>';
+    } else if (b.gstType === 'unregistered')
+      tax = 'Non-GST banega <span class="desc">(vendor GST unregistered – Bill Type: Unregistered)</span>';
+    return '<div class="note" style="margin-top:10px"><b>Short ka Vendor Credit:</b> ' + tax +
+      '<div style="margin-top:6px"><b>Stock kis warehouse se katega:</b> <span id="wh' + i + '">' +
+      '<a href="#" onclick="vcStock(' + i + ');return false">Warehouse stock dekho</a></span></div></div>';
+  }
+  // short wale item ka warehouse-wise stock (sirf wahi item) – chuna hua warehouse Zoho credit me jayega
+  const VCWH = {};
+  function vcStock(i) {
+    const b = BILLS[i], box = $('wh' + i); if (!box) return;
+    box.innerHTML = '<span class="sub">Zoho se stock aa raha hai…</span>';
+    call('adminVcStock', [TOKEN, b.sid], items => {
+      VCWH[i] = items || [];
+      if (!VCWH[i].length) { box.innerHTML = '<b style="color:#8a1c1c">Short wale sales item nahi mile</b>'; return; }
+      box.innerHTML = VCWH[i].map((it, k) => {
+        const head = '<div class="desc" style="margin-top:4px"><b>' + esc(it.name) + '</b> – short ' + it.short + ' pcs: ';
+        if (!it.inventory) return head + '<i>is item ka stock track nahi hota, warehouse nahi chahiye</i></div>';
+        if (!it.warehouses.length) return head + '<b style="color:#8a1c1c">kisi warehouse me stock nahi hai – pehle Zoho me stock theek karo</b></div>';
+        return head + '<select id="ws' + i + '_' + k + '"><option value="">— warehouse chuno —</option>' +
+          it.warehouses.map(w => '<option value="' + esc(w.id) + '"' + (w.stock < it.short ? ' disabled' : '') +
+            (it.chosen === w.id && w.stock >= it.short ? ' selected' : '') + '>' + esc(w.name) + ' – ' + w.stock + ' pcs' +
+            (w.stock < it.short ? ' (kam hai)' : '') + '</option>').join('') + '</select></div>';
+      }).join('') + '<div class="desc"><a href="#" onclick="vcStock(' + i + ');return false">Stock dobara dekho</a></div>';
+    }, () => { box.innerHTML = '<a href="#" onclick="vcStock(' + i + ');return false">Warehouse stock dekho</a>'; });
+  }
+  // chuna hua warehouse: { itemId: warehouseId } – koi stock wala item bina warehouse ho to null
+  function vcWhOf(i) {
+    const items = VCWH[i]; if (!items) return null;
+    const out = {};
+    for (let k = 0; k < items.length; k++) {
+      if (!items[k].inventory) continue;
+      const s = $('ws' + i + '_' + k); if (!s || !s.value) return null;
+      out[items[k].itemId] = s.value;
     }
-    if (b.gstType === 'unregistered')
-      return '<div class="note" style="margin-top:10px"><b>Short ka Vendor Credit:</b> Non-GST banega <span class="desc">(vendor GST unregistered – Bill Type: Unregistered)</span></div>';
-    return '';
+    return out;
+  }
+  function vcWhText(i) {
+    return (VCWH[i] || []).filter((it, k) => it.inventory && $('ws' + i + '_' + k)).map((it, k) => {
+      const s = $('ws' + i + '_' + VCWH[i].indexOf(it)); return it.name + ' → ' + s.options[s.selectedIndex].text; }).join(', ');
   }
   function vcTaxOf(i) { const r = document.querySelector('input[name="vt' + i + '"]:checked'); return r ? r.value : ''; }
   // GST ka label: CGST+SGST (intra) ya IGST (inter)
@@ -532,21 +566,30 @@
     const b = BILLS[i];
     const go = () => {
       const a = $('ac' + i); if (a) a.insertAdjacentHTML('beforeend', '<span class="sub" id="pw' + i + '">Zoho me entry ho rahi hai…</span>');
-      call('adminPush', [TOKEN, b.sid, vcTaxOf(i)], r => {
+      call('adminPush', [TOKEN, b.sid, vcTaxOf(i), needWh ? wh : null], r => {
         show((r.creditPending ? 'Bill ban gaya, credit pending (sale price nahi) – ' : 'Zoho me ho gaya – ') + b.vname +
           (r.billNo ? ' · Bill ' + r.billNo : '') + (r.vcNo ? ' · Vendor credit ' + r.vcNo : '') + (r.note ? ' · ' + r.note : ''), !r.creditPending && !r.note);
         loadList();
       }, () => { const w = $('pw' + i); if (w) w.remove(); loadList(); });
     };
     const sh = b.lines.reduce((s, l) => s + l.short, 0), pl = b.lines.reduce((s, l) => s + l.plain, 0);
+    // short credit ho to pehle warehouse chunna zaroori (jahan us item ka stock hai)
+    const needWh = sh > 0 && !b.vcNo, wh = needWh ? vcWhOf(i) : null;
+    if (needWh && !wh) {
+      if (!VCWH[i]) vcStock(i);
+      const el = $('wh' + i); if (el) el.scrollIntoView({ block: 'center' });
+      return show(b.vname + ' bill ' + b.billNo + ': short ka credit kis warehouse ke stock se banega – pehle warehouse chuno.');
+    }
     const vt = vcTaxOf(i) || (b.gstType === 'registered' ? 'GST' : 'NON-GST');
     const vtTxt = vt === 'GST' ? 'GST ke saath' : 'Non-GST';
     const msg = b.status === 'CREDIT PENDING' || (b.started && b.zohoNo)
-      ? b.vname + ' ke bill ' + b.billNo + (b.zohoNo ? ' (Zoho bill ' + b.zohoNo + ' ban chuka hai)' : '') + ' ka baaki kaam – short credit ab banana hai? (' + vtTxt + ')'
+      ? b.vname + ' ke bill ' + b.billNo + (b.zohoNo ? ' (Zoho bill ' + b.zohoNo + ' ban chuka hai)' : '') + ' ka baaki kaam – short credit ab banana hai? (' + vtTxt + ')' +
+        (needWh && vcWhText(i) ? '\nStock: ' + vcWhText(i) : '')
       : b.vname + ' ka bill ' + b.billNo + ' Zoho Books me entry karna hai?' +
         ((pl > 0 || sh > 0) ? '\nPehle PO edit hoga (Plain ' + pl + ' pcs apne rate par, Short ' + sh + ' pcs ₹0 par), phir bill banega.' : '') +
         '\nDiscount ' + (discVal(i) == null ? b.discount : discVal(i)) + '%, TDS ' + (b.tdsName ? b.tdsPct + '%' : 'nahi') + ', aur round off lagega.' +
-        (sh > 0 ? '\nShort ' + sh + ' pcs ka vendor credit sales item ke sale price par banega – ' + vtTxt + '.' : '');
+        (sh > 0 ? '\nShort ' + sh + ' pcs ka vendor credit sales item ke sale price par banega – ' + vtTxt + '.' : '') +
+        (needWh && vcWhText(i) ? '\nStock: ' + vcWhText(i) : '');
     if (!confirm(msg)) return;
     clearMsg(); busy(i, true);
     if (DIRTY[i]) saveQty(i, go); else go();
