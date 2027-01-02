@@ -117,7 +117,8 @@
         <label>Remark (optional)</label>
         <textarea id="bRemark" rows="2" maxlength="300"></textarea>
         <div class="total">Total: ₹<span id="tot">0.00</span></div>
-        <div class="note" style="text-align:right">Fresh × PO rate + Plain × plain rate · GST / TDS Shriwali Prints ki entry me lagega</div>
+        <div id="gstBox" style="text-align:right"></div>
+        <div class="note" style="text-align:right">Fresh × PO rate + Plain × plain rate · Discount / TDS Shriwali Prints ki entry me lagega</div>
         <button class="btn" id="btnSubmit" onclick="doSubmit()">Bill Bhejo</button>
       </div>
     </div>
@@ -240,7 +241,7 @@
     return LINES.map((l, i) => ({ l, i })).filter(x => $('ck' + x.i) && $('ck' + x.i).checked)
       .map(x => ({ poLineId: x.l.poLineId, fresh: nv('qf' + x.i), plain: nv('qp' + x.i), short: nv('qs' + x.i),
         plainRate: $('qr' + x.i).value.trim() === '' ? null : nv('qr' + x.i),
-        rate: x.l.rate, max: x.l.remaining, poNo: x.l.poNo }));
+        rate: x.l.rate, max: x.l.remaining, poNo: x.l.poNo, gstPct: x.l.gstPct || 0, gstSpec: x.l.gstSpec || '' }));
   }
   function calc() {
     LINES.forEach((l, i) => {
@@ -251,7 +252,16 @@
         (needRate ? ' · Plain ka rate bharo' : '') + ' · Short ka credit katega.';
       n.style.color = (t > l.remaining || needRate) ? '#8a1c1c' : '';
     });
-    $('tot').textContent = money(chosen().reduce((s, x) => s + x.fresh * x.rate + x.plain * (x.plainRate || 0), 0));
+    const ch = chosen(), amt = ch.reduce((s, x) => s + x.fresh * x.rate + x.plain * (x.plainRate || 0), 0);
+    $('tot').textContent = money(amt);
+    // GST registered vendor: PO wala GST dikhao (CGST+SGST ya IGST)
+    const g = {};
+    ch.forEach(x => { if (x.gstPct > 0) { const k = x.gstSpec + '|' + x.gstPct;
+      g[k] = (g[k] || 0) + (x.fresh * x.rate + x.plain * (x.plainRate || 0)) * x.gstPct / 100; } });
+    const ks = Object.keys(g), gst = Math.round(ks.reduce((s, k) => s + g[k], 0) * 100) / 100;
+    $('gstBox').innerHTML = ks.length ? ks.map(k => { const p = k.split('|'), pc = Number(p[1]);
+        return '<div class="note">' + (p[0] === 'inter' ? 'IGST ' + pc + '%' : 'CGST ' + pc / 2 + '% + SGST ' + pc / 2 + '%') + ': ₹' + money(Math.round(g[k] * 100) / 100) + '</div>'; }).join('') +
+      '<div class="total" style="margin-top:4px">GST ke saath: ₹' + money(amt + gst) + '</div>' : '';
   }
 
   function readFile(file) {

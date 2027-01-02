@@ -411,6 +411,7 @@
         '<table><tr><th>PO</th><th class="n">Fresh</th><th class="n">Plain</th><th class="n">Plain ₹</th><th class="n">Short</th><th class="n">Bill ₹</th></tr>' + lines + '</table>' +
         (edit ? '<div class="sub" style="margin-top:10px">Discount % <input class="qi" type="number" min="0" max="99" step="any" id="dc' + i +
           '" value="' + b.discount + '" oninput="dirty(' + i + ')"> <span class="desc">(Zoho bill me total se ghatega)</span></div>' : '') +
+        vcBox(b, i, st) +
         '<div class="sum" id="sm' + i + '"></div>' +
         (edit ? '<div class="acts hide" id="sv' + i + '"><button class="btn b-main" onclick="saveQty(' + i + ')">Badlav save karo</button>' +
           '<span class="sub">Qty / rate / discount badla hai – Zoho entry se pehle save karo</span></div>' : '') +
@@ -426,22 +427,61 @@
   }
 
   const r2 = n => Math.round(n * 100) / 100;
+  const shortOf = b => b.lines.reduce((s, l) => s + l.short, 0);
+  // short ka vendor credit: GST registered vendor ho to admin chune – GST me ya Non-GST me
+  function vcBox(b, i, st) {
+    if (!(shortOf(b) > 0) || b.vcNo || st === 'REJECTED' || st === 'ZOHO DONE') return '';
+    if (b.gstType === 'registered') {
+      const cur = b.vcTax || 'GST';
+      const opt = (v, t) => '<label style="margin-right:14px;white-space:nowrap"><input type="radio" name="vt' + i + '" value="' + v + '"' +
+        (cur === v ? ' checked' : '') + ' onchange="summary(' + i + ')"> ' + t + '</label>';
+      return '<div class="note" style="margin-top:10px"><b>Short ka Vendor Credit:</b> ' +
+        opt('GST', 'GST ke saath') + opt('NON-GST', 'Non-GST (VENDERS CN)') +
+        '<div class="desc" id="vc' + i + '"></div></div>';
+    }
+    if (b.gstType === 'unregistered')
+      return '<div class="note" style="margin-top:10px"><b>Short ka Vendor Credit:</b> Non-GST banega <span class="desc">(vendor GST unregistered – Bill Type: Unregistered)</span></div>';
+    return '';
+  }
+  function vcTaxOf(i) { const r = document.querySelector('input[name="vt' + i + '"]:checked'); return r ? r.value : ''; }
+  // GST ka label: CGST+SGST (intra) ya IGST (inter)
+  function gstLabel(spec, pct) { return spec === 'inter' ? 'IGST ' + pct + '%' : 'CGST ' + (pct / 2) + '% + SGST ' + (pct / 2) + '%'; }
   function discVal(i) { const d = $('dc' + i); if (!d) return null; const v = Number(d.value); return isFinite(v) && v > 0 ? v : 0; }
   // bill ka hisaab: Subtotal - Discount% - TDS (vendor master) -> round off -> Net (Zoho final hisaab karega)
   function summary(i) {
     const b = BILLS[i], box = $('sm' + i); if (!box) return;
     const st = String(b.status), edit = !b.started && (st === 'PENDING' || st === 'VERIFIED' || st === 'ERROR');
-    const sub = b.lines.reduce((s, l, j) => {
-      if (!edit) return s + l.amount;
-      const n = id => { const e = $(id); const v = e ? Number(e.value) : 0; return isFinite(v) && v > 0 ? v : 0; };
-      return s + n('f' + i + '_' + j) * l.rate + n('p' + i + '_' + j) * n('r' + i + '_' + j);
-    }, 0);
+    const n = id => { const e = $(id); const v = e ? Number(e.value) : 0; return isFinite(v) && v > 0 ? v : 0; };
+    const amts = b.lines.map((l, j) => edit ? n('f' + i + '_' + j) * l.rate + n('p' + i + '_' + j) * n('r' + i + '_' + j) : l.amount);
+    const sub = amts.reduce((s, a) => s + a, 0);
     const disc = edit ? (discVal(i) == null ? b.discount : discVal(i)) : b.discount;
     const dAmt = r2(sub * disc / 100), taxable = r2(sub - dAmt), tds = r2(taxable * (b.tdsPct || 0) / 100);
-    const net = r2(taxable - tds), ro = r2(Math.round(net) - net);
+    // GST (sirf GST registered vendor): har line ka PO wala GST, discount ke baad ki rakam par
+    const gmap = {};
+    if (b.gstType === 'registered') b.lines.forEach((l, j) => {
+      if (!(l.gstPct > 0)) return;
+      const k = l.gstSpec + '|' + l.gstPct;
+      gmap[k] = (gmap[k] || 0) + amts[j] * (1 - disc / 100) * l.gstPct / 100;
+    });
+    const gst = r2(Object.keys(gmap).reduce((s, k) => s + gmap[k], 0));
+    const gstRows = b.gstType === 'registered'
+      ? (Object.keys(gmap).length ? Object.keys(gmap).map(k => { const p = k.split('|');
+          return '<div class="r"><span>GST: ' + gstLabel(p[0], Number(p[1])) + '</span><span>+ ₹' + money(r2(gmap[k])) + '</span></div>'; }).join('')
+        : '<div class="r"><span>GST <i>(PO line me GST nahi hai)</i></span><span>₹0.00</span></div>')
+      : b.gstType === 'unregistered' ? '<div class="r"><span>GST <i>(vendor unregistered – nahi lagega)</i></span><span>₹0.00</span></div>' : '';
+    const net = r2(taxable + gst - tds), ro = r2(Math.round(net) - net);
+    // short credit ka hisaab (GST chuna ho to GST jod ke – andaaza, Zoho item ka GST lagayega)
+    const vcEl = $('vc' + i);
+    if (vcEl) {
+      const cr = b.credit || 0, gp = (b.lines.find(l => l.gstPct > 0) || {}).gstPct || 0;
+      vcEl.textContent = vcTaxOf(i) === 'GST'
+        ? 'Credit ₹' + money(cr) + ' + GST ' + gp + '% ₹' + money(r2(cr * gp / 100)) + ' = ₹' + money(r2(cr * (1 + gp / 100))) + ' (andaaza)'
+        : 'Credit ₹' + money(cr) + ' – bina GST';
+    }
     box.innerHTML =
       '<div class="r"><span>Subtotal</span><span>₹' + money(sub) + '</span></div>' +
       '<div class="r"><span>Discount ' + disc + '%</span><span>− ₹' + money(dAmt) + '</span></div>' +
+      (gstRows ? '<div class="r"><span>Taxable</span><span>₹' + money(taxable) + '</span></div>' + gstRows : '') +
       '<div class="r"><span>TDS: ' + (b.tdsName ? esc(b.tdsName) : b.tdsError ? '<b style="color:#b3261e">vendor master se TDS nahi mila – ' + esc(b.tdsError) + '</b>' : '<i>vendor master me TDS nahi</i>') + '</span><span>− ₹' + money(tds) + '</span></div>' +
       '<div class="r"><span>Round off</span><span>' + (b.roundOff != null ? '₹' + money(b.roundOff) : (ro >= 0 ? '+ ' : '− ') + '₹' + money(Math.abs(ro))) + '</span></div>' +
       '<div class="r net"><span>' + (b.billTotal != null ? 'Zoho bill total' : 'Net (andaaza)') + '</span><span>₹' + money(b.billTotal != null ? b.billTotal : net + ro) + '</span></div>';
@@ -492,19 +532,21 @@
     const b = BILLS[i];
     const go = () => {
       const a = $('ac' + i); if (a) a.insertAdjacentHTML('beforeend', '<span class="sub" id="pw' + i + '">Zoho me entry ho rahi hai…</span>');
-      call('adminPush', [TOKEN, b.sid], r => {
+      call('adminPush', [TOKEN, b.sid, vcTaxOf(i)], r => {
         show((r.creditPending ? 'Bill ban gaya, credit pending (sale price nahi) – ' : 'Zoho me ho gaya – ') + b.vname +
           (r.billNo ? ' · Bill ' + r.billNo : '') + (r.vcNo ? ' · Vendor credit ' + r.vcNo : '') + (r.note ? ' · ' + r.note : ''), !r.creditPending && !r.note);
         loadList();
       }, () => { const w = $('pw' + i); if (w) w.remove(); loadList(); });
     };
     const sh = b.lines.reduce((s, l) => s + l.short, 0), pl = b.lines.reduce((s, l) => s + l.plain, 0);
-    const msg = b.status === 'CREDIT PENDING'
-      ? b.vname + ' ke bill ' + b.billNo + ' ka short credit ab banana hai?'
+    const vt = vcTaxOf(i) || (b.gstType === 'registered' ? 'GST' : 'NON-GST');
+    const vtTxt = vt === 'GST' ? 'GST ke saath' : 'Non-GST';
+    const msg = b.status === 'CREDIT PENDING' || (b.started && b.zohoNo)
+      ? b.vname + ' ke bill ' + b.billNo + (b.zohoNo ? ' (Zoho bill ' + b.zohoNo + ' ban chuka hai)' : '') + ' ka baaki kaam – short credit ab banana hai? (' + vtTxt + ')'
       : b.vname + ' ka bill ' + b.billNo + ' Zoho Books me entry karna hai?' +
         ((pl > 0 || sh > 0) ? '\nPehle PO edit hoga (Plain ' + pl + ' pcs apne rate par, Short ' + sh + ' pcs ₹0 par), phir bill banega.' : '') +
         '\nDiscount ' + (discVal(i) == null ? b.discount : discVal(i)) + '%, TDS ' + (b.tdsName ? b.tdsPct + '%' : 'nahi') + ', aur round off lagega.' +
-        (sh > 0 ? '\nShort ' + sh + ' pcs ka vendor credit sales item ke sale price par banega.' : '');
+        (sh > 0 ? '\nShort ' + sh + ' pcs ka vendor credit sales item ke sale price par banega – ' + vtTxt + '.' : '');
     if (!confirm(msg)) return;
     clearMsg(); busy(i, true);
     if (DIRTY[i]) saveQty(i, go); else go();
